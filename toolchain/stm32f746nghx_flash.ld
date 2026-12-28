@@ -122,6 +122,29 @@ SECTIONS
     . = ALIGN(4);
   } >FLASH
 
+  .shell_commands :
+  {
+    . = ALIGN(4);
+    _sshell_commands = .;
+    KEEP(*(.shell_commands))
+    _eshell_commands = .;
+  } >FLASH
+
+  .settings :
+  {
+    . = ALIGN(4);
+    _ssettings = .;
+    KEEP(*(.settings))
+    _esettings = .;
+  } >FLASH
+
+  .fw_info :
+  {
+    . = ALIGN(4);
+    KEEP(*(.fw_info))
+    . = ALIGN(4);
+  } >FLASH
+
   .ARM.extab   : { *(.ARM.extab* .gnu.linkonce.armextab.*) } >FLASH
   .ARM : {
     __exidx_start = .;
@@ -212,6 +235,19 @@ SECTIONS
     . = ALIGN(4);
     _esdram = .;
   } >SDRAM_DATA
+
+  .dma_buffers (NOLOAD) :
+  {
+    . = ALIGN(32);
+    *(.dma_buffers)
+    *(.dma_buffers*)
+    . = ALIGN(32);
+  } >SRAM1
+
+  .shell_history (NOLOAD) :
+  {
+    KEEP(*(.SHELL_HISTORY_DATA))
+  } >SRAM1
 
   /* External SDRAM section for lvgl_buffer1 and lvgl_buffer2 */
   .sdram_lvgl (NOLOAD) :

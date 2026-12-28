@@ -1,105 +1,51 @@
-# STM32F746 Firmware Project
 cmake_minimum_required(VERSION 3.15)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# Project Configuration
 project(stm32f746g-disco
         VERSION 1.0.0
         LANGUAGES C ASM
-    )
+)
 
-# C Standard
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
-# Build type
 if (NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
 endif ()
 
-# Disable Link Time Optimization for reduced binary size
 set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF)
 
-# CMake module path
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/cmake)
 
-# ===================
-# Memory layout alias
-# ===================
-# add_subdirectory(toolchain/mem_sections)
+include(GitVersion)
+add_firmware_version_target()
 
-# =====================
-# Third-Party Libraries
-# =====================
 include(ThirdParty)
 configure_all_third_party_libraries()
 
-# ===============
-# Main Executable
-# ===============
+add_executable(${PROJECT_NAME})
+set_target_properties(${PROJECT_NAME} PROPERTIES LINKER_LANGUAGE C)
 
-# Startup and system files
-set(STARTUP_FILE ${CMAKE_SOURCE_DIR}/toolchain/startup_stm32f746xx.s)
-set(SYSTEM_CFG ${CMAKE_SOURCE_DIR}/toolchain/system_stm32h7xx.c)
+add_subdirectory(eez-ui)
+add_subdirectory(src)
 
-# Create executable
-add_executable(${PROJECT_NAME}
-        ${STARTUP_FILE}
-        # ${SYSTEM_CFG}
-)
-
-# ==================
-# Project Components
-# ==================
-
-# CubeMX generated files
-# add_subdirectory(cube/Core)
-
-# BSP layer code
-add_subdirectory(Drivers/STM32CubeF7_v1.17.4/BSP)
-
-# Application sources
-# add_subdirectory(src)
-include(Src/app-sources.cmake)
-
-# GUI sources
-# add_subdirectory(eez-ui)
-include(eez-ui/eez-sources.cmake)
-
-# ==============
-# Link Libraries
-# ==============
 target_link_libraries(${PROJECT_NAME}
     PUBLIC
-        bsp
         freertos_kernel
         lvgl
         fatfs
-    PRIVATE
-        # mem_layout
 )
 
-# ===================
-# Post-Build Commands
-# ===================
 include(PostBuild)
-
-# Add post-build commands (HEX, BIN, disassembly)
 add_firmware_post_build_commands(${PROJECT_NAME})
-
-# Add analysis targets
-add_symbol_sizes_postbuild(${PROJECT_NAME})
-add_symbol_addresses_postbuild(${PROJECT_NAME})
+add_disasm_target(${PROJECT_NAME})
+add_symbol_sizes_target(${PROJECT_NAME})
+add_symbol_addresses_target(${PROJECT_NAME})
 add_text_info_target(${PROJECT_NAME})
-
-# Add flash operations
 add_erase_flash_target()
 add_flash_target(${PROJECT_NAME})
 
-# =============
-# Build Summary
-# =============
 message(STATUS "")
 message(STATUS "======= Build Configuration =======")
 message(STATUS "Project:      ${PROJECT_NAME} v${PROJECT_VERSION}")

@@ -5,7 +5,7 @@ doxygen/
 cmake-build-*/
 build/
 
-CoGen/*
-!CoGen/CoGen.ioc
-!CoGen/Core/
+cube/*
+!cube/stm32f746g-disco.ioc
+
 eez-ui/gui.eez-project-ui-state

@@ -1,9 +1,9 @@
-[submodule "Drivers/etl"]
-	path = Drivers/etl
-	url = git@github.com:ETLCPP/etl.git
-[submodule "Drivers/FreeRTOS-Kernel"]
-	path = Drivers/FreeRTOS-Kernel
+[submodule "third_party/FreeRTOS-Kernel"]
+	path = third_party/FreeRTOS-Kernel
 	url = git@github.com:FreeRTOS/FreeRTOS-Kernel.git
-[submodule "Drivers/lvgl"]
-	path = Drivers/lvgl
+[submodule "third_party/lvgl"]
+	path = third_party/lvgl
 	url = git@github.com:lvgl/lvgl.git
+[submodule "third_party/wsh-shell"]
+	path = third_party/wsh-shell
+	url = https://github.com/whoosh-bike/wsh-shell.git

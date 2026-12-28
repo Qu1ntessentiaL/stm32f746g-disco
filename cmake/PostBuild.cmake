@@ -1,4 +1,8 @@
 # Post-Build Commands for STM32 Firmware
+#
+# После каждой линковки остаются только дешёвые артефакты: HEX, BIN и таблица
+# размеров. Дизассемблер с исходниками и отчёты nm - отдельные цели: objdump -S
+# по Debug-образу с -g3 занимает больше времени, чем сама компиляция правки.
 
 # Find required utilities
 find_program(OBJCOPY arm-none-eabi-objcopy REQUIRED)
@@ -6,125 +10,85 @@ find_program(SIZE arm-none-eabi-size REQUIRED)
 find_program(OBJDUMP arm-none-eabi-objdump REQUIRED)
 find_program(NM arm-none-eabi-nm REQUIRED)
 
-# Function to add post-build commands
 function(add_firmware_post_build_commands TARGET_NAME)
+    set(SECTIONS_FILE "${CMAKE_BINARY_DIR}/${TARGET_NAME}_sections.txt")
 
-    # Generate HEX and BIN files
     add_custom_command(TARGET ${TARGET_NAME} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E echo "Generating HEX and BIN files..."
 
-        # HEX file
         COMMAND ${OBJCOPY} -O ihex
             $<TARGET_FILE:${TARGET_NAME}>
             $<TARGET_FILE_BASE_NAME:${TARGET_NAME}>.hex
 
-        # BIN file
         COMMAND ${OBJCOPY} -O binary
             $<TARGET_FILE:${TARGET_NAME}>
             $<TARGET_FILE_BASE_NAME:${TARGET_NAME}>.bin
 
-        # Show size information
-        COMMAND ${SIZE} -A -x $<TARGET_FILE:${TARGET_NAME}>
+        COMMAND ${SIZE} -A -x $<TARGET_FILE:${TARGET_NAME}> > ${SECTIONS_FILE}
 
-        # Generate disassembly
-        COMMAND ${OBJDUMP} -d -S -M force-thumb -M reg-names-std
-            $<TARGET_FILE:${TARGET_NAME}>
-            > $<TARGET_FILE_BASE_NAME:${TARGET_NAME}>_disasm.s
-
-        COMMENT "Post-build: Generating HEX, BIN, and disassembly files"
+        COMMENT "Post-build: Generating HEX, BIN and section report"
         VERBATIM
     )
-
 endfunction()
 
-# Custom Targets for Analysis
+function(add_disasm_target TARGET_NAME)
+    set(OUT_FILE "${CMAKE_BINARY_DIR}/${TARGET_NAME}_disasm.s")
 
-# ========================
-# Firmware Analysis Module
-# ========================
-
-set(ANALYSIS_DIR "${CMAKE_BINARY_DIR}")
-
-file(MAKE_DIRECTORY ${ANALYSIS_DIR})
-
-# -----------------------
-# Common header generator
-# -----------------------
-function(fw_write_header OUT_FILE TITLE TARGET_NAME EXTRA_INFO)
-
-    add_custom_command(TARGET ${TARGET_NAME} POST_BUILD
-
-            COMMAND ${CMAKE_COMMAND} -E echo "=================================================" > ${OUT_FILE}
-            COMMAND ${CMAKE_COMMAND} -E echo "${TITLE}" >> ${OUT_FILE}
-            COMMAND ${CMAKE_COMMAND} -E echo "Target: ${TARGET_NAME}" >> ${OUT_FILE}
-            COMMAND ${CMAKE_COMMAND} -E echo "Build type: ${CMAKE_BUILD_TYPE}" >> ${OUT_FILE}
-            COMMAND ${CMAKE_COMMAND} -E echo "ELF: $<TARGET_FILE:${TARGET_NAME}>" >> ${OUT_FILE}
-            COMMAND ${CMAKE_COMMAND} -E echo "Info: ${EXTRA_INFO}" >> ${OUT_FILE}
-            COMMAND ${CMAKE_COMMAND} -E echo "=================================================" >> ${OUT_FILE}
-            COMMAND ${CMAKE_COMMAND} -E echo "" >> ${OUT_FILE}
-
-            VERBATIM
+    add_custom_target(disasm
+        COMMAND ${OBJDUMP} -d -S -M force-thumb -M reg-names-std
+            $<TARGET_FILE:${TARGET_NAME}>
+            > ${OUT_FILE}
+        DEPENDS ${TARGET_NAME}
+        BYPRODUCTS ${OUT_FILE}
+        COMMENT "Disassembly with source: ${OUT_FILE}"
+        VERBATIM
     )
-
 endfunction()
 
-function(add_symbol_sizes_postbuild TARGET_NAME)
+function(add_symbol_sizes_target TARGET_NAME)
+    set(OUT_FILE "${CMAKE_BINARY_DIR}/symbol_sizes.txt")
+    set(TMP_ELF "${CMAKE_BINARY_DIR}/_nm_sizes.elf")
 
-    set(OUT_FILE "${ANALYSIS_DIR}/symbol_sizes.txt")
-
-    fw_write_header(
-            ${OUT_FILE}
-            "SYMBOL SIZE REPORT"
-            ${TARGET_NAME}
-            "Sorted by size (descending)"
+    add_custom_target(symbol_sizes
+        COMMAND ${CMAKE_COMMAND} -E echo "=================================================" > ${OUT_FILE}
+        COMMAND ${CMAKE_COMMAND} -E echo "SYMBOL SIZE REPORT" >> ${OUT_FILE}
+        COMMAND ${CMAKE_COMMAND} -E echo "Target: ${TARGET_NAME}" >> ${OUT_FILE}
+        COMMAND ${CMAKE_COMMAND} -E echo "=================================================" >> ${OUT_FILE}
+        COMMAND ${OBJCOPY} -R .comment $<TARGET_FILE:${TARGET_NAME}> ${TMP_ELF}
+        COMMAND ${NM} -S --size-sort -r ${TMP_ELF} >> ${OUT_FILE}
+        COMMAND ${CMAKE_COMMAND} -E rm -f ${TMP_ELF}
+        DEPENDS ${TARGET_NAME}
+        BYPRODUCTS ${OUT_FILE}
+        COMMENT "Symbol sizes: ${OUT_FILE}"
+        VERBATIM
     )
-
-    add_custom_command(TARGET ${TARGET_NAME} POST_BUILD
-
-            COMMAND ${OBJCOPY} -R .comment $<TARGET_FILE:${TARGET_NAME}> tmp.elf
-
-            COMMAND ${NM} -S --size-sort -r tmp.elf >> ${OUT_FILE}
-
-            COMMAND ${CMAKE_COMMAND} -E rm -f tmp.elf
-
-            COMMENT "Generating symbol size report"
-            VERBATIM
-    )
-
 endfunction()
 
-function(add_symbol_addresses_postbuild TARGET_NAME)
+function(add_symbol_addresses_target TARGET_NAME)
+    set(OUT_FILE "${CMAKE_BINARY_DIR}/symbol_addresses.txt")
+    set(TMP_ELF "${CMAKE_BINARY_DIR}/_nm_addresses.elf")
 
-    set(OUT_FILE "${ANALYSIS_DIR}/symbol_addresses.txt")
-
-    fw_write_header(
-            ${OUT_FILE}
-            "SYMBOL ADDRESS REPORT"
-            ${TARGET_NAME}
-            "Sorted by memory address"
+    add_custom_target(symbol_addresses
+        COMMAND ${CMAKE_COMMAND} -E echo "=================================================" > ${OUT_FILE}
+        COMMAND ${CMAKE_COMMAND} -E echo "SYMBOL ADDRESS REPORT" >> ${OUT_FILE}
+        COMMAND ${CMAKE_COMMAND} -E echo "Target: ${TARGET_NAME}" >> ${OUT_FILE}
+        COMMAND ${CMAKE_COMMAND} -E echo "=================================================" >> ${OUT_FILE}
+        COMMAND ${OBJCOPY} -R .comment $<TARGET_FILE:${TARGET_NAME}> ${TMP_ELF}
+        COMMAND ${NM} -S -n ${TMP_ELF} >> ${OUT_FILE}
+        COMMAND ${CMAKE_COMMAND} -E rm -f ${TMP_ELF}
+        DEPENDS ${TARGET_NAME}
+        BYPRODUCTS ${OUT_FILE}
+        COMMENT "Symbol addresses: ${OUT_FILE}"
+        VERBATIM
     )
-
-    add_custom_command(TARGET ${TARGET_NAME} POST_BUILD
-
-            COMMAND ${OBJCOPY} -R .comment $<TARGET_FILE:${TARGET_NAME}> tmp.elf
-
-            COMMAND ${NM} -S -n tmp.elf >> ${OUT_FILE}
-
-            COMMAND ${CMAKE_COMMAND} -E rm -f tmp.elf
-
-            COMMENT "Generating symbol address report"
-            VERBATIM
-    )
-
 endfunction()
 
-# Target: Show .text section information
 function(add_text_info_target TARGET_NAME)
-    if(WIN32)
+    if (WIN32)
         set(GREP_CMD findstr)
-    else()
+    else ()
         set(GREP_CMD grep)
-    endif()
+    endif ()
 
     add_custom_target(text_info
         COMMAND ${CMAKE_COMMAND} -E echo ".text Section"
@@ -135,9 +99,6 @@ function(add_text_info_target TARGET_NAME)
     )
 endfunction()
 
-# Flash Operations
-
-# Target: Erase flash memory
 function(add_erase_flash_target)
     add_custom_target(erase_flash
         COMMAND ${CMAKE_COMMAND} -E echo "Erasing flash memory..."
@@ -150,7 +111,6 @@ function(add_erase_flash_target)
     )
 endfunction()
 
-# Target: Flash firmware to MCU
 function(add_flash_target TARGET_NAME)
     add_custom_target(flash
         COMMAND ${CMAKE_COMMAND} -E echo "Flashing firmware..."
