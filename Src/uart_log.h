@@ -23,7 +23,7 @@ typedef enum {
 
 #define LOG_LEVEL DEBUG_LOG // Установка текущего уровня логирования
 
-inline void print_log(log_level_t level, const char *format, ...) {
+static inline void print_log(log_level_t level, const char *format, ...) {
     if (level <= LOG_LEVEL) {
         // Выбираем цвет в зависимости от уровня
         const char *color = (level == ERROR_LOG) ? UART_COLOR_RED :

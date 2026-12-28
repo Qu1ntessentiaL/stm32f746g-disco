@@ -6,14 +6,12 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # Project Configuration
 project(stm32f746g-disco
         VERSION 1.0.0
-        LANGUAGES C CXX ASM
-)
+        LANGUAGES C ASM
+    )
 
-# C/C++ Standards
+# C Standard
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # Build type
 if (NOT CMAKE_BUILD_TYPE)
@@ -78,15 +76,9 @@ target_link_libraries(${PROJECT_NAME}
         freertos_kernel
         lvgl
         fatfs
-        etl::etl
     PRIVATE
         # mem_layout
 )
-
-# Optional: ETL support
-if (NO_STL)
-    target_compile_definitions(${PROJECT_NAME} PUBLIC ETL_NO_STL)
-endif ()
 
 # ===================
 # Post-Build Commands
@@ -116,6 +108,5 @@ message(STATUS "Binary dir:   ${CMAKE_BINARY_DIR}")
 message(STATUS "Build Type:   ${CMAKE_BUILD_TYPE}")
 message(STATUS "Toolchain:    ${CMAKE_C_COMPILER_ID}")
 message(STATUS "C Standard:   ${CMAKE_C_STANDARD}")
-message(STATUS "C++ Standard: ${CMAKE_CXX_STANDARD}")
 message(STATUS "===================================")
 message(STATUS "")

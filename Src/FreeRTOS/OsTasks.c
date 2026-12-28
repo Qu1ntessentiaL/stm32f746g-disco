@@ -1,10 +1,12 @@
-#include "Main.hpp"
+#include "Main.h"
+
+#include <stdbool.h>
 
 #define TASK1_STACK_SIZE 2048
 #define TASK2_STACK_SIZE 2048
 
-TaskHandle_t Task1Handle = nullptr;
-TaskHandle_t Task2Handle = nullptr;
+TaskHandle_t Task1Handle = NULL;
+TaskHandle_t Task2Handle = NULL;
 
 StaticTask_t Task1Buffer;
 StackType_t Task1Stack[TASK1_STACK_SIZE];
@@ -15,10 +17,10 @@ StackType_t Task2Stack[TASK2_STACK_SIZE];
 static StaticTimer_t blinkTimerBuffer;
 
 extern QueueHandle_t uartQueue;
-extern void QueuesInit();
+extern void QueuesInit(void);
 
 extern SemaphoreHandle_t twiSemaphore;
-extern void SemphrsInit();
+extern void SemphrsInit(void);
 
 extern FatFsWrapper uSD;
 
@@ -29,8 +31,9 @@ extern FatFsWrapper uSD;
  * @param argument
  */
 void Thread1(void *argument) {
+    (void) argument;
     portTickType xLastWakeTime = xTaskGetTickCount();
-    uSD.Init();
+    FatFsWrapper_Init(&uSD);
     while (true) {
         lv_task_handler();
         ui_tick();
@@ -43,6 +46,7 @@ void Thread1(void *argument) {
  * @param argument
  */
 void Thread2(void *argument) {
+    (void) argument;
     while (1) {
         uint8_t ch;
         if (xQueueReceive(uartQueue, &ch, portMAX_DELAY) == pdTRUE) {
@@ -52,10 +56,11 @@ void Thread2(void *argument) {
 }
 
 void BlinkCallback(TimerHandle_t xTimer) {
+    (void) xTimer;
     BSP_LED_Toggle(LED_GREEN);
 }
 
-void FreeRTOS_Resources_Init() {
+void FreeRTOS_Resources_Init(void) {
     UART_CLI_Init();
     QueuesInit();
     SemphrsInit();
@@ -63,24 +68,24 @@ void FreeRTOS_Resources_Init() {
     Task1Handle = xTaskCreateStatic(Thread1,
                                     "Task1",
                                     TASK1_STACK_SIZE,
-                                    nullptr,
+                                    NULL,
                                     5,
                                     Task1Stack,
                                     &Task1Buffer);
 
-    if (Task1Handle == nullptr) {
+    if (Task1Handle == NULL) {
         print_log(ERROR_LOG, "Error creating Task1\r\n");
     }
 
     Task2Handle = xTaskCreateStatic(Thread2,
                                     "Task2",
                                     TASK2_STACK_SIZE,
-                                    nullptr,
+                                    NULL,
                                     3,
                                     Task2Stack,
                                     &Task2Buffer);
 
-    if (Task2Handle == nullptr) {
+    if (Task2Handle == NULL) {
         print_log(ERROR_LOG, "Error creating Task2\r\n");
     }
 
@@ -88,13 +93,13 @@ void FreeRTOS_Resources_Init() {
             "Blink",
             pdMS_TO_TICKS(1000),
             pdTRUE,
-            nullptr,
+            NULL,
             BlinkCallback,
             &blinkTimerBuffer
     );
 
     // Запуск таймера
-    if (blinkTimer != nullptr) {
+    if (blinkTimer != NULL) {
         xTimerStart(blinkTimer, 0);
     }
 }

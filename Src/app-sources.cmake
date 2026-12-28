@@ -1,6 +1,5 @@
-# Рекурсивно находим все .cpp и .c файлы в папке Src и её подкаталогах
+# Рекурсивно находим все .c файлы в папке Src и её подкаталогах
 file(GLOB_RECURSE SOURCES
-        ${CMAKE_CURRENT_LIST_DIR}/*.cpp
         ${CMAKE_CURRENT_LIST_DIR}/*.c
 
         ${CMAKE_SOURCE_DIR}/CoGen/Core/Src/main.c

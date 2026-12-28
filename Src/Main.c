@@ -1,22 +1,24 @@
-#include "Main.hpp"
+#include "Main.h"
 
-extern "C" void SystemClock_Config(void);
-extern "C" void PeriphCommonClock_Config(void);
+void SystemClock_Config(void);
+void PeriphCommonClock_Config(void);
 
 extern const Diskio_drvTypeDef SD_Driver;
-FatFsWrapper uSD(&SD_Driver);
+FatFsWrapper uSD;
 
 /* Функции для сбора статистики времени выполнения */
-extern "C" void ConfigureTimerForRunTimeStats(void) {
+void ConfigureTimerForRunTimeStats(void) {
     MX_TIM2_Init();
     HAL_TIM_Base_Start(&htim2);
 }
 
-extern "C" uint32_t GetRuntimeCounterValue(void) {
+uint32_t GetRuntimeCounterValue(void) {
     return __HAL_TIM_GET_COUNTER(&htim2);
 }
 
-int main() {
+int main(void) {
+    FatFsWrapper_Construct(&uSD, &SD_Driver);
+
     __HAL_DBGMCU_FREEZE_TIM5();
     __HAL_DBGMCU_FREEZE_TIM6(); ///< Cortex-M7 erratum 3092511
     HAL_Init();
@@ -43,10 +45,10 @@ int main() {
     FreeRTOS_Resources_Init();
     vTaskStartScheduler();
 
-    while (true) {}
+    while (1) {}
 }
 
-extern "C" void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {
+void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {
     if (htim->Instance == TIM6) {
         HAL_IncTick();
         lv_tick_inc(1);

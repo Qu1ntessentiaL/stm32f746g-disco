@@ -14,9 +14,11 @@
  * - Переиспользуемые функции парсинга
  */
 
-#include "Commands.hpp"
+#include "Commands.h"
 
+#include <stdint.h>
 #include <stdlib.h>
+#include <strings.h>
 
 
 TaskHandle_t UartCliTaskHandle = NULL;
@@ -24,8 +26,6 @@ static StaticTask_t UartCliTaskBuffer;
 static StackType_t UartCliTaskStack[UART_CLI_TASK_STACK_SIZE];
 
 volatile uint8_t UartCliAlive = 0;
-
-extern FatFsWrapper uSD;
 
 // ============================================================================
 // HELPER ФУНКЦИИ ДЛЯ ПАРСИНГА (избегаем repetitive code)
@@ -456,6 +456,7 @@ static BaseType_t prvInfoCommand(char *pcWriteBuffer,
 }
 
 void UartCliThread(void *argument) {
+    (void) argument;
     char input_buffer[128] = {0};
     char output_buffer[configCOMMAND_INT_MAX_OUTPUT_SIZE] = {0};
     size_t input_index = 0;

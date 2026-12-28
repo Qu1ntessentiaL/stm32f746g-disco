@@ -1,7 +1,5 @@
-#ifndef COMMANDS_HPP
-#define COMMANDS_HPP
-
-#include "FatFsWrapper.hpp"
+#ifndef COMMANDS_H
+#define COMMANDS_H
 
 #ifdef __cplusplus
 extern "C" {
@@ -23,8 +21,6 @@ extern "C" {
 #include "semphr.h"
 #include "FreeRTOS_CLI.h"
 
-//#include "DFPlayer.hpp"
-
 #define LED_GPIO_Port GPIOI
 #define LED_Pin       GPIO_PIN_13
 
@@ -45,4 +41,4 @@ void UART_CLI_Init(void);
 }
 #endif
 
-#endif // COMMANDS_HPP
+#endif /* COMMANDS_H */

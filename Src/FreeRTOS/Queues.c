@@ -2,31 +2,33 @@
 #include "queue.h"
 #include "uart_log.h"
 
+#include <stdio.h>
+
 #define UART_QUEUE_LENGTH 512
 #define UART_QUEUE_ITEM_SIZE sizeof(char)
 
-QueueHandle_t uartQueue = nullptr;
+QueueHandle_t uartQueue = NULL;
 static StaticQueue_t xUartQueueStruct;
 static uint8_t ucUartQueueStorageArea[UART_QUEUE_LENGTH * UART_QUEUE_ITEM_SIZE];
 
 
-void QueuesInit() {
+void QueuesInit(void) {
     uartQueue = xQueueCreateStatic(UART_QUEUE_LENGTH,
                                    UART_QUEUE_ITEM_SIZE,
                                    ucUartQueueStorageArea,
                                    &xUartQueueStruct);
 
-    if (uartQueue == nullptr) {
+    if (uartQueue == NULL) {
         print_log(ERROR_LOG, "Error creating uiCmdQueue\n\r");
     } else {
         vQueueAddToRegistry(uartQueue, "uartQueue");
     }
 }
 
-extern "C" int __io_putchar(int ch) {
+int __io_putchar(int ch) {
     if (uartQueue == NULL) return EOF;
 
-    auto c = (uint8_t) ch;
+    uint8_t c = (uint8_t) ch;
     BaseType_t status;
 
     if (xPortIsInsideInterrupt()) {

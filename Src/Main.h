@@ -1,4 +1,5 @@
-#pragma once
+#ifndef MAIN_H
+#define MAIN_H
 
 #include "stm32f7xx.h"
 
@@ -15,10 +16,10 @@
 #include "semphr.h"
 #include "timers.h"
 
-#include "FatFsWrapper.hpp"
+#include "FatFsWrapper.h"
 
 #include "FreeRTOS_CLI.h"
-#include "Commands.hpp"
+#include "Commands.h"
 
 #include "stm32746g_discovery.h"
 #include "stm32746g_discovery_sd.h"
@@ -33,6 +34,8 @@
 #include "actions.h"
 
 /**
- * @brief Функция инициализации FreeRTOS ресурсов (заадчи, очереди, семафоры и т.д.)
+ * @brief Функция инициализации FreeRTOS ресурсов (задачи, очереди, семафоры и т.д.)
  */
-void FreeRTOS_Resources_Init();
+void FreeRTOS_Resources_Init(void);
+
+#endif /* MAIN_H */
