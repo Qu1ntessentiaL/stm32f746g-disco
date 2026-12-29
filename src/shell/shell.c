@@ -22,21 +22,6 @@
 SETTING_U32(Setting_ShellAutoExitSec, "shell.autoexit",
             "Log out after idle, s (0 keeps the session)", 0, 0, 86400);
 
-#if defined(DEBUG_ENABLE) && (DEBUG_ENABLE == 1)
-#define SHELL_MACHINE_DEFAULT true
-#else
-#define SHELL_MACHINE_DEFAULT false
-#endif
-
-static void Shell_ApplyMachineSetting(void);
-static void Shell_PrintMachinePreamble(void);
-
-/* Предпочитаемый UART после входа. machine/human пишут его в EEPROM сразу:
- * это конфигурация самой консоли, а не параметр, который ждут cfg --save. */
-SETTING_BOOL_APPLY(Setting_ShellMachine, "shell.machine",
-                   "UART machine protocol after login", SHELL_MACHINE_DEFAULT,
-                   Shell_ApplyMachineSetting);
-
 /* Как часто задача консоли просыпается, когда ничего не происходит. Нажатия
  * будят её прерыванием приёма, поэтому на скорость набора это не влияет: за
  * это время лишь обновляется время работы в приглашении и выводятся сообщения
@@ -54,17 +39,6 @@ static TimerHandle_t ShellExit_Timer;
 static StaticTask_t ShellProcess_Tcb;
 static StackType_t ShellProcess_Stack[SHELL_TASK_STACK] DTCM_BSS;
 static StaticTimer_t ShellExit_TimerBuffer;
-
-/** Машинный режим обходит редактор строки wsh-shell: символы складываются в
- * простой буфер без echo, а готовая строка передаётся обработчику команды
- * напрямую. Поэтому библиотека не успевает напечатать ни VT100, ни PS1. */
-static bool Shell_MachineMode;
-static bool Shell_Ready;
-static bool Shell_OutputSuppressed;
-static char Shell_MachineLine[WSH_SHELL_INTR_BUFF_LEN];
-static WshShell_Size_t Shell_MachineLineLen;
-static bool Shell_MachineLineOverflow;
-static char Shell_HumanPs1[WSH_SHELL_PS1_MAX_LEN];
 
 static volatile bool Shell_DeauthPending = false;
 static const WshShell_Char_t* volatile Shell_DeauthReason = (const WshShell_Char_t*)"autoexit";
@@ -88,147 +62,16 @@ static const WshShellUser_t Shell_UserTable[] = {
 
 static SHELL_HISTORY WshShellHistory_t Shell_HistoryStorage;
 
-bool Shell_IsMachineMode(void) {
-    return Shell_MachineMode;
-}
-
-static void Shell_PrintMachinePreamble(void) {
-    WSH_SHELL_PRINT("machine=on\r\n");
-    WSH_SHELL_PRINT("protocol=kv1\r\n");
-    WSH_SHELL_PRINT("terminator=response.status\r\n");
-}
-
-static void Shell_EnterMachineSession(void) {
-    if (Shell.CurrUser == NULL) {
-        return;
-    }
-
-    if (!Shell_MachineMode) {
-        Shell_SetMachineMode(true);
-    }
-    Shell_PrintMachinePreamble();
-}
-
-static void Shell_ApplyMachineSetting(void) {
-    /* Settings_Init() читает EEPROM до создания консоли. Переключать UART
-     * там нельзя: PS1 ещё не существует. */
-    if (!Shell_Ready) {
-        return;
-    }
-
-    if (Setting_ShellMachine) {
-        Shell_EnterMachineSession();
-        return;
-    }
-
-    if (Shell_MachineMode) {
-        Shell_SetMachineMode(false);
-        WSH_SHELL_PRINT("%s", Shell.PS1);
-    }
-}
-
-static void Shell_RememberMachineMode(bool enabled) {
-    const bool persist = (Setting_ShellMachine != enabled);
-
-    Setting_ShellMachine = enabled;
-    if (enabled) {
-        Shell_EnterMachineSession();
-    } else if (Shell_MachineMode) {
-        Shell_SetMachineMode(false);
-    }
-
-    if (!persist) {
-        return;
-    }
-
-    const SettingsStatus_t status = Settings_Save();
-    if (status == SETTINGS_OK) {
-        return;
-    }
-
-    if (Shell_MachineMode) {
-        WSH_SHELL_PRINT("warning=eeprom_save_failed\r\n");
-        WSH_SHELL_PRINT("warning.detail=%s\r\n", Settings_StatusName(status));
-    } else {
-        WSH_SHELL_PRINT_ERR("UART mode changed, EEPROM save failed: %s\r\n",
-                            Settings_StatusName(status));
-    }
-}
-
-void Shell_SelectMachineMode(bool enabled) {
-    Shell_RememberMachineMode(enabled);
-}
-
-void Shell_SetMachineMode(bool enabled) {
-    if (enabled == Shell_MachineMode) {
-        return;
-    }
-
-    if (enabled) {
-        /* WshShell_InsertChar() печатает PS1 после возврата обработчика
-         * `machine`. Пустой PS1 превращает этот последний терминальный prompt
-         * в пустую строку; дальше ввод уже разбирается здесь. */
-        strncpy(Shell_HumanPs1, Shell.PS1, sizeof(Shell_HumanPs1) - 1U);
-        Shell_HumanPs1[sizeof(Shell_HumanPs1) - 1U] = '\0';
-        Shell.PS1[0] = '\0';
-        Shell_MachineLineLen = 0;
-        Shell_MachineLineOverflow = false;
-    } else {
-        strncpy(Shell.PS1, Shell_HumanPs1, sizeof(Shell.PS1) - 1U);
-        Shell.PS1[sizeof(Shell.PS1) - 1U] = '\0';
-    }
-
-    Shell_MachineMode = enabled;
-}
-
 /**
- * Удаляет CSI/VT100 из строки формата. Аргументы форматирования трогать не
- * требуется: в машинном пути приглашение и журнал не печатаются, а команды
- * передают управляющие последовательности именно литералами из макросов
- * WSH_SHELL_PRINT_*.
+ * Точка вывода wsh-shell. Длинная команда живёт в этой задаче: пока она
+ * печатает, она жива, иначе копирование файла выглядело бы молчанием консоли.
  */
 int Shell_Printf(const char* pcFormat, ...) {
-    /* Длинная команда живёт в этой задаче. Пока она печатает, она жива:
-     * иначе копирование файла выглядело бы молчанием консоли. */
     Watchdog_Kick(WATCHDOG_SHELL);
-
-    if (Shell_OutputSuppressed) {
-        return 0;
-    }
-
-    char plain[512];
-    const char* pcUse = pcFormat;
-
-    if (Shell_MachineMode && pcFormat != NULL) {
-        size_t out = 0;
-
-        for (size_t in = 0; pcFormat[in] != '\0' && out + 1U < sizeof(plain);) {
-            if ((unsigned char)pcFormat[in] != 0x1BU) {
-                plain[out++] = pcFormat[in++];
-                continue;
-            }
-
-            in++;
-            if (pcFormat[in] == '[') {
-                in++;
-                while (pcFormat[in] != '\0') {
-                    const unsigned char ch = (unsigned char)pcFormat[in++];
-                    if (ch >= 0x40U && ch <= 0x7EU) {
-                        break;
-                    }
-                }
-            } else if (pcFormat[in] != '\0') {
-                in++;
-            }
-        }
-
-        plain[out] = '\0';
-        pcUse = plain;
-    }
 
     va_list args;
     va_start(args, pcFormat);
-    const int written = vprintf(pcUse, args);
+    const int written = vprintf(pcFormat, args);
     va_end(args);
 
     return written;
@@ -359,91 +202,6 @@ void Shell_SendChar(char ch) {
     WshShell_InsertChar(&Shell, ch);
 }
 
-/** Выполняет одну строку машинного протокола от имени уже вошедшего
- * пользователя. Последняя строка ответа - стабильный маркер завершения,
- * поэтому хосту не нужны таймауты и поиск приглашения. */
-static void Shell_MachineExecute(char* pLine) {
-    WshShell_Size_t argc = 0;
-    const WshShell_Char_t* argv[WSH_SHELL_CMD_ARGS_MAX_NUM] = {0};
-
-    WshShellStr_ParseToArgcArgv(pLine, &argc, argv, WSH_SHELL_CMD_ARGS_MAX_NUM);
-    if (argc == 0U) {
-        return;
-    }
-
-    WSH_SHELL_PRINT("response.command=%s\r\n", argv[0]);
-
-    if ((strcmp(argv[0], "human") == 0) || (strcmp(argv[0], "exit") == 0)) {
-        WSH_SHELL_PRINT("machine=off\r\n");
-        WSH_SHELL_PRINT("response.status=ok\r\n");
-        Shell_SelectMachineMode(false);
-        WSH_SHELL_PRINT("%s", Shell.PS1);
-        return;
-    }
-
-    const WshShellCmd_t* pcCmd = WshShellCmd_SearchCmd(&Shell.Commands, argv[0]);
-    WSH_SHELL_RET_STATE_t status = WSH_SHELL_RET_STATE_ERR_EMPTY;
-
-    if (pcCmd == NULL) {
-        WSH_SHELL_PRINT("error=command_not_found\r\n");
-    } else if ((Shell.CurrUser == NULL) || ((Shell.CurrUser->Groups & pcCmd->Groups) == 0U)) {
-        WSH_SHELL_PRINT("error=access_denied\r\n");
-    } else {
-        status = pcCmd->Handler(pcCmd, argc, argv, &Shell);
-    }
-
-    if (status == WSH_SHELL_RET_STATE_SUCCESS) {
-        WSH_SHELL_PRINT("response.status=ok\r\n");
-    } else {
-        WSH_SHELL_PRINT("response.error=%s\r\n", WshShell_GetRetStateStr(status));
-        WSH_SHELL_PRINT("response.status=error\r\n");
-    }
-}
-
-static void Shell_MachineInsertChar(char ch) {
-    static char previous = '\0';
-
-    if (((ch == '\n') || (ch == '\r')) && (previous == '\r') && (ch == '\n')) {
-        previous = ch;
-        return;
-    }
-
-    if ((ch == '\n') || (ch == '\r')) {
-        if (Shell_MachineLineOverflow) {
-            WSH_SHELL_PRINT("response.command=?\r\n");
-            WSH_SHELL_PRINT("error=line_too_long\r\n");
-            WSH_SHELL_PRINT("response.error=ERR_OVERFLOW\r\n");
-            WSH_SHELL_PRINT("response.status=error\r\n");
-        } else {
-            Shell_MachineLine[Shell_MachineLineLen] = '\0';
-            Shell_MachineExecute(Shell_MachineLine);
-        }
-
-        Shell_MachineLineLen = 0;
-        Shell_MachineLineOverflow = false;
-        previous = ch;
-        return;
-    }
-
-    if ((ch == '\b') || ((unsigned char)ch == 0x7FU)) {
-        if (Shell_MachineLineLen > 0U) {
-            Shell_MachineLineLen--;
-        }
-        previous = ch;
-        return;
-    }
-
-    if ((unsigned char)ch >= 0x20U && (unsigned char)ch <= 0x7EU) {
-        if (Shell_MachineLineLen + 1U < sizeof(Shell_MachineLine)) {
-            Shell_MachineLine[Shell_MachineLineLen++] = ch;
-        } else {
-            Shell_MachineLineOverflow = true;
-        }
-    }
-
-    previous = ch;
-}
-
 void Shell_AssertCalled(const char* pcFile, int line) {
     taskDISABLE_INTERRUPTS();
 
@@ -459,28 +217,12 @@ static void vTask_Shell_Process(void *pvParameters) {
 
     vTaskDelay(500);
 
-#if defined(DEBUG_ENABLE) && (DEBUG_ENABLE == 1)
-    /* В Debug вход выполняется сам. Баннер прячется только если выбран
-     * машинный UART: иначе после `human` оператор должен увидеть обычный
-     * терминал, а не тишину. */
-    if (Setting_ShellMachine) {
-        Shell_OutputSuppressed = true;
-    }
-#endif
-
     if (!Shell_Init("stm32f746g-disco"))
         Error_Handler();
-
-    Shell_Ready = true;
 
 #if defined(DEBUG_ENABLE) && (DEBUG_ENABLE == 1)
     if (!WshShell_Auth(&Shell, "admin", "1234")) {
         Error_Handler();
-    }
-
-    Shell_OutputSuppressed = false;
-    if (Setting_ShellMachine) {
-        Shell_EnterMachineSession();
     }
 #endif
 
@@ -495,33 +237,16 @@ static void vTask_Shell_Process(void *pvParameters) {
             WshShell_DeAuth(&Shell, reason);
         }
 
-        /* Release входит интерактивно. После успешного логина сразу уходим в
-         * сохранённый машинный UART, не дожидаясь повторной команды machine. */
-        if (!Shell_MachineMode && Setting_ShellMachine && (Shell.CurrUser != NULL)) {
-            Shell_EnterMachineSession();
-        }
-
-        if (Shell_MachineMode) {
-            /* Асинхронные строки разрушили бы границы ответа. Сообщения,
-             * возникшие во время машинной сессии, удаляются, а не копятся для
-             * внезапного потока после возврата в терминал. */
-            Shell_LogDiscard();
-        } else {
-            Shell_UpdatePrompt();
-            Shell_LogPump(&Shell);
-        }
+        Shell_UpdatePrompt();
+        Shell_LogPump(&Shell);
 
         /* Приглашение обновляется до подачи символа: если это перевод строки,
          * команда выполнится и консоль напечатает приглашение сама - к тому
          * моменту оно должно быть готовым. */
         char ch = 0;
         if (UartDmaStdio_WaitChar(&ch, SHELL_IDLE_WAIT_MS)) {
-            if (Shell_MachineMode) {
-                Shell_MachineInsertChar(ch);
-            } else {
-                Shell_UpdatePrompt();
-                Shell_SendChar(ch);
-            }
+            Shell_UpdatePrompt();
+            Shell_SendChar(ch);
         }
     }
 }

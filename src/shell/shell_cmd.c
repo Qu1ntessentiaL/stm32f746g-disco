@@ -2,8 +2,6 @@
 
 #include <stdbool.h>
 
-#include "shell.h"
-
 /**
  * @brief Читает значение опции в соответствующее поле аргумента.
  *
@@ -42,23 +40,13 @@ static bool FetchOptValue(WshShellOption_Ctx_t* pOptCtx, ShellArg_t* pArg) {
      * Забыть значение опции при наборе - обычная опечатка, и стоить она должна
      * строки с замечанием, а не остановки консоли. */
     if ((pOptCtx->TokenPos + 1U) >= pArg->Argc) {
-        if (Shell_IsMachineMode()) {
-            WSH_SHELL_PRINT("error=option_value_missing\r\n");
-            WSH_SHELL_PRINT("error.option=%s\r\n", pOptCtx->Option->LongName);
-        } else {
-            WSH_SHELL_PRINT_ERR("Option '%s' requires a value\r\n", pOptCtx->Option->LongName);
-        }
+        WSH_SHELL_PRINT_ERR("Option '%s' requires a value\r\n", pOptCtx->Option->LongName);
         return false;
     }
 
     if (WshShellCmd_GetOptValue(pOptCtx, pArg->Argc, pArg->Argv, valueSize, pValue) !=
         WSH_SHELL_RET_STATE_SUCCESS) {
-        if (Shell_IsMachineMode()) {
-            WSH_SHELL_PRINT("error=option_value_invalid\r\n");
-            WSH_SHELL_PRINT("error.option=%s\r\n", pOptCtx->Option->LongName);
-        } else {
-            WSH_SHELL_PRINT_ERR("Option '%s' requires a value\r\n", pOptCtx->Option->LongName);
-        }
+        WSH_SHELL_PRINT_ERR("Option '%s' requires a value\r\n", pOptCtx->Option->LongName);
         return false;
     }
 
@@ -110,13 +98,8 @@ static bool CheckKnownOpts(const WshShellCmd_t* pcCmd, WshShell_Size_t argc,
         }
 
         if (pcTok[0] == '-') {
-            if (Shell_IsMachineMode()) {
-                WSH_SHELL_PRINT("error=unknown_option\r\n");
-                WSH_SHELL_PRINT("error.option=%s\r\n", pcTok);
-            } else {
-                WSH_SHELL_PRINT_ERR("Unknown option '%s'; run '%s --help' for the list\r\n", pcTok,
-                                    pcCmd->Name);
-            }
+            WSH_SHELL_PRINT_ERR("Unknown option '%s'; run '%s --help' for the list\r\n", pcTok,
+                                pcCmd->Name);
             return false;
         }
 

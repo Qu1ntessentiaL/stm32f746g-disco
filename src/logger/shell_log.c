@@ -255,15 +255,6 @@ bool Shell_LogWrite(ShellLog_Level_t level, const char* pcTag, const char* fmt, 
     return queued;
 }
 
-void Shell_LogDiscard(void) {
-    if (ShellLog_Queue == NULL) {
-        return;
-    }
-
-    ShellLog_Record_t record;
-    while (xQueueReceive(ShellLog_Queue, &record, 0) == pdPASS) {}
-}
-
 void Shell_LogPump(WshShell_t* pShell) {
     if (ShellLog_Queue == NULL) {
         return;

@@ -2,7 +2,6 @@
 
 #include "fw_info.h"
 #include "reset_cause.h"
-#include "shell.h"
 #include "shell_cmd.h"
 #include "shell_uptime.h"
 #include "stm32f7xx_hal.h"
@@ -15,16 +14,6 @@ static WSH_SHELL_RET_STATE_t InfoShow(const ShellArg_t *pcArg) {
     const uint32_t *pcUid = (const uint32_t *)UID_BASE_ADDR;
     char uptime[24] = {0};
     Shell_UptimeFormat(uptime, sizeof(uptime), false);
-
-    if (Shell_IsMachineMode()) {
-        WSH_SHELL_PRINT("firmware.tag=%s\r\n", fw_info.tag);
-        WSH_SHELL_PRINT("firmware.commit=%s\r\n", fw_info.commit);
-        WSH_SHELL_PRINT("device.model=STM32F746\r\n");
-        WSH_SHELL_PRINT("core.clock_hz=%" PRIu32 "\r\n", SystemCoreClock);
-        WSH_SHELL_PRINT("uptime_ms=%" PRIu32 "\r\n", Shell_UptimeMs());
-        WSH_SHELL_PRINT("reset.cause=%s\r\n", ResetCause_Describe());
-        return WSH_SHELL_RET_STATE_SUCCESS;
-    }
 
     WSH_SHELL_PRINT_INFO("Firmware:    %s (%s)\r\n", fw_info.tag, fw_info.commit);
     WSH_SHELL_PRINT_INFO("Built:       %s %s\r\n", __DATE__, __TIME__);

@@ -40,6 +40,10 @@ extern SD_HandleTypeDef uSdHandle;
 */
 
 #define SD_TIMEOUT 30 * 1000
+/* DMA на этой плате иногда не отдаёт колбэк. Ждать 30 с до планировщика
+ * нельзя: консоль ещё молчит, и плата выглядит незапущенной. */
+#define SD_DMA_TIMEOUT_MS 1000U
+#define SD_DMA_ATTEMPTS 3U
 
 #define SD_DEFAULT_BLOCK_SIZE 512
 
@@ -183,14 +187,83 @@ static void SD_PollIrqEnd(void) {
     HAL_NVIC_EnableIRQ(SD_DMAx_Tx_IRQn);
 }
 
-static int SD_WaitFlag(volatile UINT *flag) {
+static int SD_WaitFlag(volatile UINT *flag, uint32_t timeout_ms) {
     const uint32_t start = HAL_GetTick();
 
-    while ((*flag == 0U) && ((HAL_GetTick() - start) < SD_TIMEOUT)) {
+    while ((*flag == 0U) && ((HAL_GetTick() - start) < timeout_ms)) {
         SD_PollIrqService();
     }
 
     return (*flag != 0U) ? 0 : -1;
+}
+
+static int SD_WaitCardReady(uint32_t timeout_ms) {
+    const uint32_t start = HAL_GetTick();
+
+    while ((HAL_GetTick() - start) < timeout_ms) {
+        if (BSP_SD_GetCardState() == SD_TRANSFER_OK) {
+            return 0;
+        }
+    }
+
+    return -1;
+}
+
+static void SD_AbortTransfer(void) {
+    (void)HAL_SD_Abort(&uSdHandle);
+    (void)SD_WaitCardReady(SD_DMA_TIMEOUT_MS);
+}
+
+static int SD_ReadDma(uint32_t *buff, DWORD sector, UINT count) {
+    for (uint32_t attempt = 0; attempt < SD_DMA_ATTEMPTS; attempt++) {
+        ReadStatus = 0;
+        SD_PollIrqBegin();
+        if (BSP_SD_ReadBlocks_DMA(buff, (uint32_t)sector, count) == MSD_OK) {
+            if ((SD_WaitFlag(&ReadStatus, SD_DMA_TIMEOUT_MS) == 0) &&
+                (SD_WaitCardReady(SD_DMA_TIMEOUT_MS) == 0)) {
+                SD_PollIrqEnd();
+                return 0;
+            }
+        }
+        SD_PollIrqEnd();
+        SD_AbortTransfer();
+    }
+
+    return -1;
+}
+
+static int SD_ReadPoll(uint32_t *buff, DWORD sector, UINT count) {
+    if (BSP_SD_ReadBlocks(buff, (uint32_t)sector, count, SD_TIMEOUT) != MSD_OK) {
+        return -1;
+    }
+
+    return SD_WaitCardReady(SD_TIMEOUT);
+}
+
+static int SD_WriteDma(uint32_t *buff, DWORD sector, UINT count) {
+    for (uint32_t attempt = 0; attempt < SD_DMA_ATTEMPTS; attempt++) {
+        WriteStatus = 0;
+        SD_PollIrqBegin();
+        if (BSP_SD_WriteBlocks_DMA(buff, (uint32_t)sector, count) == MSD_OK) {
+            if ((SD_WaitFlag(&WriteStatus, SD_DMA_TIMEOUT_MS) == 0) &&
+                (SD_WaitCardReady(SD_DMA_TIMEOUT_MS) == 0)) {
+                SD_PollIrqEnd();
+                return 0;
+            }
+        }
+        SD_PollIrqEnd();
+        SD_AbortTransfer();
+    }
+
+    return -1;
+}
+
+static int SD_WritePoll(uint32_t *buff, DWORD sector, UINT count) {
+    if (BSP_SD_WriteBlocks(buff, (uint32_t)sector, count, SD_TIMEOUT) != MSD_OK) {
+        return -1;
+    }
+
+    return SD_WaitCardReady(SD_TIMEOUT);
 }
 
 static DSTATUS SD_CheckStatus(BYTE lun) {
@@ -257,10 +330,6 @@ DSTATUS SD_status(BYTE lun) {
 */
 DRESULT SD_read(BYTE lun, BYTE *buff, DWORD sector, UINT count) {
     DRESULT res = RES_ERROR;
-    uint32_t timeout;
-#if defined(ENABLE_SCRATCH_BUFFER)
-    uint8_t ret;
-#endif
 
     (void)lun;
 
@@ -276,68 +345,38 @@ DRESULT SD_read(BYTE lun, BYTE *buff, DWORD sector, UINT count) {
     /* Грязная строка, вытесненная после DMA, затёрла бы принятые данные. */
     SD_CacheInvalidate(buff, count * BLOCKSIZE);
 #endif
-    /* Флаг готовности сбрасывается до старта: иначе колбэк может успеть
-     * выставить его, а ожидание потом само же его обнулит. */
-    ReadStatus = 0;
-    SD_PollIrqBegin();
-    if (BSP_SD_ReadBlocks_DMA((uint32_t *) buff,
-                              (uint32_t) (sector),
-                              count) == MSD_OK) {
-        if (SD_WaitFlag(&ReadStatus) < 0) {
-            res = RES_ERROR;
-        } else {
-            ReadStatus = 0;
-            timeout = HAL_GetTick();
-
-            while ((HAL_GetTick() - timeout) < SD_TIMEOUT) {
-                if (BSP_SD_GetCardState() == SD_TRANSFER_OK) {
-                    res = RES_OK;
+    if ((SD_ReadDma((uint32_t *)buff, sector, count) == 0) ||
+        (SD_ReadPoll((uint32_t *)buff, sector, count) == 0)) {
+        res = RES_OK;
 #if (ENABLE_SD_DMA_CACHE_MAINTENANCE == 1)
-                    SD_CacheInvalidate(buff, count * BLOCKSIZE);
+        SD_CacheInvalidate(buff, count * BLOCKSIZE);
 #endif
-                    break;
-                }
-            }
-        }
     }
-    SD_PollIrqEnd();
 #if defined(ENABLE_SCRATCH_BUFFER)
     }
       else
       {
-        int i;
+        UINT i;
 
         for (i = 0; i < count; i++) {
 #if (ENABLE_SD_DMA_CACHE_MAINTENANCE == 1)
           SD_CacheInvalidate(scratch, BLOCKSIZE);
 #endif
-          ReadStatus = 0;
-          SD_PollIrqBegin();
-          ret = BSP_SD_ReadBlocks_DMA((uint32_t*)scratch, (uint32_t)sector++, 1);
-          if (ret == MSD_OK) {
-            if (SD_WaitFlag(&ReadStatus) < 0)
-            {
-              SD_PollIrqEnd();
-              res = RES_ERROR;
-              break;
-            }
-            ReadStatus = 0;
-
-#if (ENABLE_SD_DMA_CACHE_MAINTENANCE == 1)
-            SD_CacheInvalidate(scratch, BLOCKSIZE);
-#endif
-            memcpy(buff, scratch, BLOCKSIZE);
-            buff += BLOCKSIZE;
-          }
-          SD_PollIrqEnd();
-          if (ret != MSD_OK)
-          {
+          if ((SD_ReadDma((uint32_t *)scratch, sector, 1) != 0) &&
+              (SD_ReadPoll((uint32_t *)scratch, sector, 1) != 0)) {
             break;
           }
+#if (ENABLE_SD_DMA_CACHE_MAINTENANCE == 1)
+          SD_CacheInvalidate(scratch, BLOCKSIZE);
+#endif
+          memcpy(buff, scratch, BLOCKSIZE);
+          buff += BLOCKSIZE;
+          sector++;
         }
 
-        if ((i == count) && (ret == MSD_OK))
+        if (i == count) {
           res = RES_OK;
+        }
       }
 #endif
 
@@ -355,11 +394,6 @@ DRESULT SD_read(BYTE lun, BYTE *buff, DWORD sector, UINT count) {
 
 DRESULT SD_write(BYTE lun, const BYTE *buff, DWORD sector, UINT count) {
     DRESULT res = RES_ERROR;
-    uint32_t timeout;
-#if defined(ENABLE_SCRATCH_BUFFER)
-    uint8_t ret;
-    int i;
-#endif
 
     (void)lun;
 
@@ -374,58 +408,33 @@ DRESULT SD_write(BYTE lun, const BYTE *buff, DWORD sector, UINT count) {
 #if (ENABLE_SD_DMA_CACHE_MAINTENANCE == 1)
     SD_CacheClean(buff, count * BLOCKSIZE);
 #endif
-
-    WriteStatus = 0;
-    SD_PollIrqBegin();
-    if (BSP_SD_WriteBlocks_DMA((uint32_t *) buff,
-                               (uint32_t) (sector),
-                               count) == MSD_OK) {
-        if (SD_WaitFlag(&WriteStatus) < 0) {
-            res = RES_ERROR;
-        } else {
-            WriteStatus = 0;
-            timeout = HAL_GetTick();
-
-            while ((HAL_GetTick() - timeout) < SD_TIMEOUT) {
-                if (BSP_SD_GetCardState() == SD_TRANSFER_OK) {
-                    res = RES_OK;
-                    break;
-                }
-            }
-        }
+    if ((SD_WriteDma((uint32_t *)buff, sector, count) == 0) ||
+        (SD_WritePoll((uint32_t *)buff, sector, count) == 0)) {
+        res = RES_OK;
     }
-    SD_PollIrqEnd();
 #if defined(ENABLE_SCRATCH_BUFFER)
     }
       else
       {
+        UINT i;
+
         for (i = 0; i < count; i++)
         {
-          memcpy((void *)scratch, (void *)buff, BLOCKSIZE);
+          memcpy((void *)scratch, (const void *)buff, BLOCKSIZE);
           buff += BLOCKSIZE;
 #if (ENABLE_SD_DMA_CACHE_MAINTENANCE == 1)
           /* memcpy осел в кэше: IDMA читает SRAM, строку нужно вытолкнуть. */
           SD_CacheClean(scratch, BLOCKSIZE);
 #endif
-
-          WriteStatus = 0;
-          SD_PollIrqBegin();
-          ret = BSP_SD_WriteBlocks_DMA((uint32_t*)scratch, (uint32_t)sector++, 1);
-          if (ret == MSD_OK) {
-            if (SD_WaitFlag(&WriteStatus) < 0)
-            {
-              SD_PollIrqEnd();
-              break;
-            }
-          }
-          SD_PollIrqEnd();
-          if (ret != MSD_OK)
-          {
+          if ((SD_WriteDma((uint32_t *)scratch, sector, 1) != 0) &&
+              (SD_WritePoll((uint32_t *)scratch, sector, 1) != 0)) {
             break;
           }
+          sector++;
         }
-        if ((i == count) && (ret == MSD_OK))
+        if (i == count) {
           res = RES_OK;
+        }
       }
 #endif
     return res;

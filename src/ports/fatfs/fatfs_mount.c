@@ -7,7 +7,7 @@
 #define SHELL_LOG_TAG "fatfs"
 #include "shell_log.h"
 
-static FATFS s_fs;
+static FATFS s_fs __attribute__((aligned(32)));
 static FRESULT s_lastError = FR_OK;
 static bool s_mounted;
 static bool s_driverLinked;

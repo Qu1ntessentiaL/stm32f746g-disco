@@ -6,7 +6,6 @@
 #include <inttypes.h>
 
 #include "FreeRTOS.h"
-#include "shell.h"
 #include "shell_cmd.h"
 #include "task.h"
 
@@ -85,62 +84,32 @@ static WSH_SHELL_RET_STATE_t TasksShow(const ShellArg_t* pcArg) {
     SortByRuntime(tasks, shown);
 #endif
 
-    if (Shell_IsMachineMode()) {
-        WSH_SHELL_PRINT("tasks.present=%" PRIu32 "\r\n", (uint32_t)present);
-        WSH_SHELL_PRINT("tasks.shown=%" PRIu32 "\r\n", (uint32_t)shown);
-        WSH_SHELL_PRINT("tasks.truncated=%s\r\n", (present > shown) ? "true" : "false");
-    } else {
-        WSH_SHELL_PRINT_INFO("%-16s %-10s %6s %5s %5s\r\n", "Name", "State", "Stack", "Prio", "CPU%");
-    }
+    WSH_SHELL_PRINT_INFO("%-16s %-10s %6s %5s %5s\r\n", "Name", "State", "Stack", "Prio", "CPU%");
 
     for (UBaseType_t i = 0; i < shown; i++) {
         /* usStackHighWaterMark на Cortex-M считается в словах: в байтах
          * цифра понятнее, потому что размеры стеков задаются тоже в байтах. */
         const uint32_t headroom = (uint32_t)tasks[i].usStackHighWaterMark * sizeof(StackType_t);
 
-        if (Shell_IsMachineMode()) {
-            WSH_SHELL_PRINT("task.%" PRIu32 ".name=%s\r\n", (uint32_t)i,
-                            tasks[i].pcTaskName ? tasks[i].pcTaskName : "?");
-            WSH_SHELL_PRINT("task.%" PRIu32 ".state=%s\r\n", (uint32_t)i,
-                            TaskStateName(tasks[i].eCurrentState));
-            WSH_SHELL_PRINT("task.%" PRIu32 ".stack_headroom_bytes=%" PRIu32 "\r\n",
-                            (uint32_t)i, headroom);
-            WSH_SHELL_PRINT("task.%" PRIu32 ".priority=%" PRIu32 "\r\n", (uint32_t)i,
-                            (uint32_t)tasks[i].uxCurrentPriority);
-        } else {
-            WSH_SHELL_PRINT_INFO("%-16s %-10s %5" PRIu32 "B %5" PRIu32 " ",
-                                 tasks[i].pcTaskName ? tasks[i].pcTaskName : "?",
-                                 TaskStateName(tasks[i].eCurrentState), headroom,
-                                 (uint32_t)tasks[i].uxCurrentPriority);
-        }
+        WSH_SHELL_PRINT_INFO("%-16s %-10s %5" PRIu32 "B %5" PRIu32 " ",
+                             tasks[i].pcTaskName ? tasks[i].pcTaskName : "?",
+                             TaskStateName(tasks[i].eCurrentState), headroom,
+                             (uint32_t)tasks[i].uxCurrentPriority);
 
 #if (configGENERATE_RUN_TIME_STATS == 1)
         const uint32_t p10 = PercentX10(tasks[i].ulRunTimeCounter, totalRunTime);
-        if (Shell_IsMachineMode()) {
-            WSH_SHELL_PRINT("task.%" PRIu32 ".cpu_percent_x10=%" PRIu32 "\r\n",
-                            (uint32_t)i, p10);
-        } else {
-            WSH_SHELL_PRINT_INFO("%3" PRIu32 ".%" PRIu32 "\r\n", p10 / 10U, p10 % 10U);
-        }
+        WSH_SHELL_PRINT_INFO("%3" PRIu32 ".%" PRIu32 "\r\n", p10 / 10U, p10 % 10U);
 #else
-        if (Shell_IsMachineMode()) {
-            WSH_SHELL_PRINT("task.%" PRIu32 ".cpu_percent_x10=unavailable\r\n", (uint32_t)i);
-        } else {
-            WSH_SHELL_PRINT_INFO("    -\r\n");
-        }
+        WSH_SHELL_PRINT_INFO("    -\r\n");
 #endif
     }
 
-    if (!Shell_IsMachineMode()) {
-        WSH_SHELL_PRINT_INFO("Stack column is unused headroom: the least ever left free\r\n");
-    }
+    WSH_SHELL_PRINT_INFO("Stack column is unused headroom: the least ever left free\r\n");
 
     if (present > shown) {
-        if (!Shell_IsMachineMode()) {
-            WSH_SHELL_PRINT_ERR("List truncated: %" PRIu32 " tasks exist, %" PRIu32
-                                " shown; raise SHELL_DIAG_MAX_TASKS\r\n",
-                                (uint32_t)present, (uint32_t)shown);
-        }
+        WSH_SHELL_PRINT_ERR("List truncated: %" PRIu32 " tasks exist, %" PRIu32
+                            " shown; raise SHELL_DIAG_MAX_TASKS\r\n",
+                            (uint32_t)present, (uint32_t)shown);
     }
 
     return WSH_SHELL_RET_STATE_SUCCESS;
@@ -151,11 +120,7 @@ static WSH_SHELL_RET_STATE_t TasksShow(const ShellArg_t* pcArg) {
 static WSH_SHELL_RET_STATE_t TasksShow(const ShellArg_t* pcArg) {
     (void)pcArg;
 
-    if (Shell_IsMachineMode()) {
-        WSH_SHELL_PRINT("error=trace_facility_disabled\r\n");
-    } else {
-        WSH_SHELL_PRINT_ERR("Task list needs configUSE_TRACE_FACILITY=1\r\n");
-    }
+    WSH_SHELL_PRINT_ERR("Task list needs configUSE_TRACE_FACILITY=1\r\n");
 
     return WSH_SHELL_RET_STATE_ERROR;
 }

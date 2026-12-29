@@ -5,7 +5,6 @@ add_library(shell OBJECT
         ${CMAKE_CURRENT_LIST_DIR}/shell_commands.c
         ${CMAKE_CURRENT_LIST_DIR}/commands/cmd_help.c
         ${CMAKE_CURRENT_LIST_DIR}/commands/cmd_system.c
-        ${CMAKE_CURRENT_LIST_DIR}/commands/cmd_machine.c
         ${CMAKE_CURRENT_LIST_DIR}/commands/cmd_cfg.c
         ${CMAKE_CURRENT_LIST_DIR}/commands/cmd_log.c
         ${CMAKE_CURRENT_LIST_DIR}/commands/cmd_fs.c

@@ -100,15 +100,6 @@ void Shell_LogSetKeep(ShellLog_KeepFn fn);
 /** @brief Печатает накопленные сообщения и восстанавливает приглашение. */
 void Shell_LogPump(WshShell_t* pShell);
 
-/**
- * @brief Удаляет накопленные сообщения без печати.
- *
- * Машинный UART-протокол вызывает это вместо Shell_LogPump(): асинхронный
- * журнал нельзя примешивать к ответу на команду, иначе пропадает граница
- * транзакции и хост не может надёжно разобрать результат.
- */
-void Shell_LogDiscard(void);
-
 #define SHELL_LOG_DEBUG(_fmt_, ...) \
     Shell_LogWrite(SHELL_LOG_LEVEL_DEBUG, SHELL_LOG_TAG, (_fmt_), ##__VA_ARGS__)
 #define SHELL_LOG_INFO(_fmt_, ...) \
