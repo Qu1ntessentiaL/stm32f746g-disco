@@ -10,8 +10,8 @@ add_library(fatfs STATIC
         src/ff.c
         src/ff_gen_drv.c
         src/diskio.c
-        src/option/syscall.c
         src/option/unicode.c
+        ${CMAKE_SOURCE_DIR}/src/ports/fatfs/fatfs_syscall.c
 )
 
 target_include_directories(fatfs PUBLIC
@@ -19,4 +19,4 @@ target_include_directories(fatfs PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/src/
 )
 
-target_link_libraries(fatfs PUBLIC fatfs_config)
+target_link_libraries(fatfs PUBLIC fatfs_config freertos_kernel)

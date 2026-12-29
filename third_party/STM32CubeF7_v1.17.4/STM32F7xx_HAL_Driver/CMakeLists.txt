@@ -21,3 +21,10 @@ target_include_directories(hal PUBLIC
 )
 
 target_link_libraries(hal PUBLIC cmsis)
+
+# IDMA SDMMC на Cortex-M7 с -O3 не завершает передачу: колбэк не приходит,
+# ожидание в diskio истекает. На -O0 тот же HAL работает.
+set_source_files_properties(
+        ${CMAKE_CURRENT_SOURCE_DIR}/Src/stm32f7xx_hal_sd.c
+        PROPERTIES COMPILE_OPTIONS "-O0"
+)
