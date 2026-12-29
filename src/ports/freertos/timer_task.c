@@ -1,5 +1,7 @@
 #include "FreeRTOS.h"
 
+#include "mem_sections.h"
+
 #if (configSUPPORT_STATIC_ALLOCATION == 1)
 
 /**
@@ -23,7 +25,7 @@ void vApplicationGetTimerTaskMemory(StaticTask_t **ppxTimerTaskTCBBuffer,
 
     /// Статический стек для задачи таймеров: размер задаётся в FreeRTOSConfig.h,
     /// иначе объявленное там значение молча не применялось бы
-    static StackType_t uxTimerTaskStack[configTIMER_TASK_STACK_DEPTH];
+    static StackType_t uxTimerTaskStack[configTIMER_TASK_STACK_DEPTH] DTCM_BSS;
 
     *ppxTimerTaskTCBBuffer = &xTimerTaskTCB;
     *ppxTimerTaskStackBuffer = uxTimerTaskStack;

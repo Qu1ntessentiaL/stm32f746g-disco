@@ -7,7 +7,7 @@
 #define QSPI_TIMEOUT_CMD_MS 500U
 #define QSPI_RESET_WAIT_MS 1U
 
-/* HCLK 200 МГц. Для JEDEC и статуса шина медленнее, в map - 100 МГц. */
+/* HCLK 216 МГц. Для JEDEC и статуса шина медленнее, в map - 108 МГц. */
 #define QSPI_PRESCALER_CONFIG 3U
 #define QSPI_PRESCALER_MAPPED 1U
 

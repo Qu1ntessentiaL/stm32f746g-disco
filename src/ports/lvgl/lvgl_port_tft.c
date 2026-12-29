@@ -8,6 +8,7 @@
 #include "task.h"
 
 #include "lvgl.h"
+#include "src/draw/dma2d/lv_draw_dma2d.h"
 
 #include "stm32f7xx_hal.h"
 #include "stm32746g_discovery_lcd.h"
@@ -65,6 +66,9 @@ void tft_init(void) {
 
     HAL_NVIC_SetPriority(LTDC_IRQn, 5, 0);
     HAL_NVIC_EnableIRQ(LTDC_IRQn);
+    /* DMA2D в асинхронном режиме будит задачу LVGL из ISR. */
+    HAL_NVIC_SetPriority(DMA2D_IRQn, 5, 0);
+    HAL_NVIC_EnableIRQ(DMA2D_IRQn);
 
     BSP_LCD_DisplayOn();
 
@@ -140,9 +144,10 @@ void LTDC_IRQHandler(void) {
     HAL_LTDC_IRQHandler(&hLtdcHandler);
 }
 
-/* DMA2D в этом порте кадр не копирует. Если линия всё же сработает, флаги
- * нужно сбросить: иначе прерывание уйдёт в Default_Handler и зависнет. */
+/* DMA2D рисует LVGL. По концу передачи будим задачу отрисовки; флаги
+ * сбрасываем сами, HAL для этого пути не нужен. */
 void DMA2D_IRQHandler(void) {
+    lv_draw_dma2d_transfer_complete_interrupt_handler();
     DMA2D->IFCR = DMA2D_IFCR_CTCIF | DMA2D_IFCR_CTEIF | DMA2D_IFCR_CCTCIF |
                   DMA2D_IFCR_CCEIF | DMA2D_IFCR_CTWIF;
 }

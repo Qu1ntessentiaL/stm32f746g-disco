@@ -261,31 +261,17 @@
 /      can be opened simultaneously under file lock control. Note that the file
 /      lock control is independent of re-entrancy. */
 
-#define _FS_REENTRANT	0
-#define _USE_MUTEX	0
-/* Use CMSIS-OS mutexes as _SYNC_t object instead of Semaphores */
+#define _FS_REENTRANT	1
+#define _USE_MUTEX	1
+/* Синхронизация на мьютексе FreeRTOS: см. src/ports/fatfs/fatfs_syscall.c */
 
 #if _FS_REENTRANT
 
-#include "cmsis_os.h"
+#include "FreeRTOS.h"
+#include "semphr.h"
 #define _FS_TIMEOUT		1000
+#define _SYNC_t         SemaphoreHandle_t
 
-#if _USE_MUTEX
-
-#if (osCMSIS < 0x20000U)
-#define _SYNC_t         osMutexId
-#else
-#define _SYNC_t         osMutexId_t
-#endif
-
-#else
-#if (osCMSIS < 0x20000U)
-#define _SYNC_t         osSemaphoreId
-#else
-#define	_SYNC_t         osSemaphoreId_t
-#endif
-
-#endif
 #endif //_FS_REENTRANT
 /* The option _FS_REENTRANT switches the re-entrancy (thread safe) of the FatFs
 /  module itself. Note that regardless of this option, file access to different

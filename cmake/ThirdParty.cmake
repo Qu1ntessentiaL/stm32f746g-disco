@@ -6,16 +6,25 @@ function(add_stm32_hal)
 endfunction()
 
 function(add_lvgl_library)
-    set(LV_CONF_BUILD_DISABLE_EXAMPLES ON CACHE BOOL "" FORCE)
-    set(LV_CONF_BUILD_DISABLE_DEMOS ON CACHE BOOL "" FORCE)
-    set(LV_CONF_BUILD_DISABLE_THORVG_INTERNAL ON CACHE BOOL "" FORCE)
-    add_compile_definitions(LV_CONF_PATH=${CMAKE_SOURCE_DIR}/third_party/config/lvgl/lv_conf.h)
+    set(CONFIG_LV_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(CONFIG_LV_BUILD_DEMOS OFF CACHE BOOL "" FORCE)
+    set(CONFIG_LV_USE_THORVG_INTERNAL OFF CACHE BOOL "" FORCE)
+    set(LV_BUILD_CONF_PATH
+            ${CMAKE_SOURCE_DIR}/third_party/config/lvgl/lv_conf.h
+            CACHE STRING "" FORCE
+    )
     add_subdirectory(${CMAKE_SOURCE_DIR}/third_party/lvgl)
     target_include_directories(lvgl PUBLIC ${CMAKE_SOURCE_DIR}/third_party/config/lvgl)
     get_target_property(LVGL_SOURCES lvgl SOURCES)
     list(FILTER LVGL_SOURCES EXCLUDE REGEX "\\.cpp$")
     set_target_properties(lvgl PROPERTIES SOURCES "${LVGL_SOURCES}")
-    message(STATUS "LVGL: Configured")
+    # lv_conf.h при LV_USE_DRAW_DMA2D включает stm32f7xx_hal.h.
+    # LV_OS_FREERTOS тянет заголовки ядра.
+    target_link_libraries(lvgl PRIVATE hal freertos_kernel)
+    # LVGL 9.6.1 передаёт в CMSIS uint8_t *, а SCB ждёт uint32_t *.
+    # Исходники библиотеки не правим.
+    target_compile_options(lvgl PRIVATE -Wno-incompatible-pointer-types)
+    message(STATUS "LVGL: Configured with ${LV_BUILD_CONF_PATH}")
 endfunction()
 
 function(add_freertos_library)
@@ -62,8 +71,8 @@ endfunction()
 macro(configure_all_third_party_libraries)
     message(STATUS "===== Configuring Third-Party Libraries =====")
     add_stm32_hal()
-    add_lvgl_library()
     add_freertos_library()
+    add_lvgl_library()
     add_wsh_shell_library()
     add_fatfs_library()
     message(STATUS "===== Third-Party Libraries Configured =====")

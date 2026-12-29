@@ -96,6 +96,27 @@ SECTIONS
     . = ALIGN(4);
   } >FLASH
 
+  /* Код, критичный ко времени выполнения: хранится во FLASH, на старте
+     копируется в ITCM. 16 КБ, поэтому сюда входят только горячие файлы
+     программного рендера RGB565. Объявлен до .text: иначе .text забрал бы
+     эти объекты первым. */
+  _sifast_code = LOADADDR(.fast_code);
+
+  .fast_code :
+  {
+    . = ALIGN(4);
+    _sfast_code = .;
+    *(.fast_code)
+    *(.fast_code*)
+    *liblvgl.a:lv_draw_sw_blend.c.obj(.text .text.*)
+    *liblvgl.a:lv_draw_sw_blend_to_rgb565.c.obj(.text .text.*)
+    *liblvgl.a:lv_draw_sw_fill.c.obj(.text .text.*)
+    *liblvgl.a:lv_draw_sw_letter.c.obj(.text .text.*)
+    *liblvgl.a:lv_draw_label.c.obj(.text .text.*)
+    . = ALIGN(4);
+    _efast_code = .;
+  } >ITCMRAM AT> FLASH
+
   /* The program code and other data goes into FLASH */
   .text :
   {
@@ -271,11 +292,16 @@ SECTIONS
     KEEP(*(.lvgl_buffer))
   } >SDRAM_LVGL
 
-  /* ITCMRAM for critical code */
-  .itcm_text :
+  /* DTCM: стеки задач и куча LVGL. DMA сюда не ходит, D-Cache тоже. */
+  .dtcm_bss (NOLOAD) :
   {
-    *(.itcm_text*)
-  } >ITCMRAM
+    . = ALIGN(4);
+    _sdtcm_bss = .;
+    *(.dtcm_bss)
+    *(.dtcm_bss*)
+    . = ALIGN(4);
+    _edtcm_bss = .;
+  } >DTCMRAM
 
   /* Remove information from the standard libraries */
   /DISCARD/ :

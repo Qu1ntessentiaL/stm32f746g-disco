@@ -40,6 +40,8 @@ static void Platform_Init(void) {
     HAL_Init();
     SystemClock_Config();
     PeriphCommonClock_Config();
+    /* lv_init() включает DMA2D_IRQn. Приоритет 0 нельзя звать FreeRTOS из ISR. */
+    HAL_NVIC_SetPriority(DMA2D_IRQn, 5, 0);
     BSP_LED_Init(LED_GREEN);
 }
 

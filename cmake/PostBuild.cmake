@@ -120,7 +120,7 @@ function(add_flash_target TARGET_NAME)
             -f stm32f746g-disco.cfg
             -c "program $<TARGET_FILE:${TARGET_NAME}> verify reset exit"
         DEPENDS ${TARGET_NAME}
-        WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
         COMMENT "Flashing firmware to STM32F746 (internal flash and QSPI)"
         VERBATIM
     )

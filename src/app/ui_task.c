@@ -6,10 +6,11 @@
 #include "error_handler.h"
 #include "freertos_defs.h"
 #include "lvgl.h"
+#include "mem_sections.h"
 #include "ui.h"
 #include "watchdog.h"
 
-#define UI_TASK_STACK_SIZE 4096U
+#define UI_TASK_STACK_SIZE 2048U
 #define UI_TASK_PRIORITY   5U
 
 /** Максимальный сон задачи, мс. Ограничивает паузу, которую запросил LVGL,
@@ -17,7 +18,7 @@
 #define UI_TASK_MAX_SLEEP_MS 10U
 
 static StaticTask_t ui_task_tcb;
-static StackType_t ui_task_stack[UI_TASK_STACK_SIZE];
+static StackType_t ui_task_stack[UI_TASK_STACK_SIZE] DTCM_BSS;
 
 static void UiTask_Run(void *argument) {
     (void)argument;

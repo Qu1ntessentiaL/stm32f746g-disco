@@ -21,6 +21,7 @@
 /* Includes ------------------------------------------------------------------*/
 #include <string.h>
 #include "ff_gen_drv.h"
+#include "mem_sections.h"
 #include "sd_diskio_dma.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -70,11 +71,21 @@ extern SD_HandleTypeDef uSdHandle;
 /* Private variables ---------------------------------------------------------*/
 
 #if defined(ENABLE_SCRATCH_BUFFER)
-#if defined (ENABLE_SD_DMA_CACHE_MAINTENANCE)
-ALIGN_32BYTES(static uint8_t scratch[BLOCKSIZE]); // 32-Byte aligned for cache maintenance
-#else
-__ALIGN_BEGIN static uint8_t scratch[BLOCKSIZE] __ALIGN_END;
+static uint8_t scratch[BLOCKSIZE] DMA_BUFFER;
 #endif
+
+#if (ENABLE_SD_DMA_CACHE_MAINTENANCE == 1)
+static void SD_CacheInvalidate(const void *buff, uint32_t bytes) {
+    const uint32_t addr = (uint32_t)buff;
+    const uint32_t aligned = addr & ~31U;
+    SCB_InvalidateDCache_by_Addr((uint32_t *)aligned, (int32_t)(bytes + (addr - aligned)));
+}
+
+static void SD_CacheClean(const void *buff, uint32_t bytes) {
+    const uint32_t addr = (uint32_t)buff;
+    const uint32_t aligned = addr & ~31U;
+    SCB_CleanDCache_by_Addr((uint32_t *)aligned, (int32_t)(bytes + (addr - aligned)));
+}
 #endif
 
 /* Disk status */
@@ -128,11 +139,28 @@ static int SD_CheckStatusWithTimeout(uint32_t timeout) {
     return -1;
 }
 
-/* До vTaskStartScheduler() создание объектов FreeRTOS поднимает BASEPRI и не
- * опускает его: счётчик вложенности порта ещё 0xaaaaaaaa. SDMMC и DMA при
- * этом не доставляют прерывания, поэтому флаги разбираются здесь же. */
-static void SD_ServiceDmaIrqs(void) {
-    if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
+static int SD_SchedulerRunning(void) {
+    return xTaskGetSchedulerState() == taskSCHEDULER_RUNNING;
+}
+
+/* До планировщика приоритет SDMMC ниже порога FreeRTOS: линия может быть
+ * закрыта BASEPRI. Даже если маски нет, обработчик нельзя звать и из NVIC,
+ * и из опроса — HAL SD к повторному входу не готов. */
+static void SD_PollIrqBegin(void) {
+    if (SD_SchedulerRunning()) {
+        return;
+    }
+
+    HAL_NVIC_DisableIRQ(SDMMC1_IRQn);
+    HAL_NVIC_DisableIRQ(SD_DMAx_Rx_IRQn);
+    HAL_NVIC_DisableIRQ(SD_DMAx_Tx_IRQn);
+    HAL_NVIC_ClearPendingIRQ(SDMMC1_IRQn);
+    HAL_NVIC_ClearPendingIRQ(SD_DMAx_Rx_IRQn);
+    HAL_NVIC_ClearPendingIRQ(SD_DMAx_Tx_IRQn);
+}
+
+static void SD_PollIrqService(void) {
+    if (SD_SchedulerRunning()) {
         return;
     }
 
@@ -143,6 +171,26 @@ static void SD_ServiceDmaIrqs(void) {
     if (uSdHandle.hdmatx != NULL) {
         HAL_DMA_IRQHandler(uSdHandle.hdmatx);
     }
+}
+
+static void SD_PollIrqEnd(void) {
+    if (SD_SchedulerRunning()) {
+        return;
+    }
+
+    HAL_NVIC_EnableIRQ(SDMMC1_IRQn);
+    HAL_NVIC_EnableIRQ(SD_DMAx_Rx_IRQn);
+    HAL_NVIC_EnableIRQ(SD_DMAx_Tx_IRQn);
+}
+
+static int SD_WaitFlag(volatile UINT *flag) {
+    const uint32_t start = HAL_GetTick();
+
+    while ((*flag == 0U) && ((HAL_GetTick() - start) < SD_TIMEOUT)) {
+        SD_PollIrqService();
+    }
+
+    return (*flag != 0U) ? 0 : -1;
 }
 
 static DSTATUS SD_CheckStatus(BYTE lun) {
@@ -213,13 +261,8 @@ DRESULT SD_read(BYTE lun, BYTE *buff, DWORD sector, UINT count) {
 #if defined(ENABLE_SCRATCH_BUFFER)
     uint8_t ret;
 #endif
-#if (ENABLE_SD_DMA_CACHE_MAINTENANCE == 1)
-    uint32_t alignedAddr;
-#endif
 
-    /*
-    * ensure the SDCard is ready for a new operation
-    */
+    (void)lun;
 
     if (SD_CheckStatusWithTimeout(SD_TIMEOUT) < 0) {
         return res;
@@ -229,17 +272,18 @@ DRESULT SD_read(BYTE lun, BYTE *buff, DWORD sector, UINT count) {
     if (!((uint32_t)buff & 0x1F))
     {
 #endif
+#if (ENABLE_SD_DMA_CACHE_MAINTENANCE == 1)
+    /* Грязная строка, вытесненная после DMA, затёрла бы принятые данные. */
+    SD_CacheInvalidate(buff, count * BLOCKSIZE);
+#endif
+    /* Флаг готовности сбрасывается до старта: иначе колбэк может успеть
+     * выставить его, а ожидание потом само же его обнулит. */
+    ReadStatus = 0;
+    SD_PollIrqBegin();
     if (BSP_SD_ReadBlocks_DMA((uint32_t *) buff,
                               (uint32_t) (sector),
                               count) == MSD_OK) {
-        ReadStatus = 0;
-        /* Wait that the reading process is completed or a timeout occurs */
-        timeout = HAL_GetTick();
-        while ((ReadStatus == 0) && ((HAL_GetTick() - timeout) < SD_TIMEOUT)) {
-            SD_ServiceDmaIrqs();
-        }
-        /* incase of a timeout return error */
-        if (ReadStatus == 0) {
+        if (SD_WaitFlag(&ReadStatus) < 0) {
             res = RES_ERROR;
         } else {
             ReadStatus = 0;
@@ -249,53 +293,44 @@ DRESULT SD_read(BYTE lun, BYTE *buff, DWORD sector, UINT count) {
                 if (BSP_SD_GetCardState() == SD_TRANSFER_OK) {
                     res = RES_OK;
 #if (ENABLE_SD_DMA_CACHE_MAINTENANCE == 1)
-                    /*
-                    the SCB_InvalidateDCache_by_Addr() requires a 32-Byte aligned address,
-                    adjust the address and the D-Cache size to invalidate accordingly.
-                    */
-                    alignedAddr = (uint32_t)buff & ~0x1F;
-                    SCB_InvalidateDCache_by_Addr((uint32_t*)alignedAddr, count*BLOCKSIZE + ((uint32_t)buff - alignedAddr));
+                    SD_CacheInvalidate(buff, count * BLOCKSIZE);
 #endif
                     break;
                 }
             }
         }
     }
+    SD_PollIrqEnd();
 #if defined(ENABLE_SCRATCH_BUFFER)
     }
       else
       {
-        /* Slow path, fetch each sector a part and memcpy to destination buffer */
         int i;
 
         for (i = 0; i < count; i++) {
+#if (ENABLE_SD_DMA_CACHE_MAINTENANCE == 1)
+          SD_CacheInvalidate(scratch, BLOCKSIZE);
+#endif
+          ReadStatus = 0;
+          SD_PollIrqBegin();
           ret = BSP_SD_ReadBlocks_DMA((uint32_t*)scratch, (uint32_t)sector++, 1);
           if (ret == MSD_OK) {
-            /* wait until the read is successful or a timeout occurs */
-
-            timeout = HAL_GetTick();
-            while((ReadStatus == 0) && ((HAL_GetTick() - timeout) < SD_TIMEOUT))
+            if (SD_WaitFlag(&ReadStatus) < 0)
             {
-              SD_ServiceDmaIrqs();
-            }
-            if (ReadStatus == 0)
-            {
+              SD_PollIrqEnd();
               res = RES_ERROR;
               break;
             }
             ReadStatus = 0;
 
 #if (ENABLE_SD_DMA_CACHE_MAINTENANCE == 1)
-            /*
-            *
-            * invalidate the scratch buffer before the next read to get the actual data instead of the cached one
-            */
-            SCB_InvalidateDCache_by_Addr((uint32_t*)scratch, BLOCKSIZE);
+            SD_CacheInvalidate(scratch, BLOCKSIZE);
 #endif
             memcpy(buff, scratch, BLOCKSIZE);
             buff += BLOCKSIZE;
           }
-          else
+          SD_PollIrqEnd();
+          if (ret != MSD_OK)
           {
             break;
           }
@@ -326,10 +361,7 @@ DRESULT SD_write(BYTE lun, const BYTE *buff, DWORD sector, UINT count) {
     int i;
 #endif
 
-    WriteStatus = 0;
-#if (ENABLE_SD_DMA_CACHE_MAINTENANCE == 1)
-    uint32_t alignedAddr;
-#endif
+    (void)lun;
 
     if (SD_CheckStatusWithTimeout(SD_TIMEOUT) < 0) {
         return res;
@@ -340,27 +372,15 @@ DRESULT SD_write(BYTE lun, const BYTE *buff, DWORD sector, UINT count) {
     {
 #endif
 #if (ENABLE_SD_DMA_CACHE_MAINTENANCE == 1)
-
-    /*
-    the SCB_CleanDCache_by_Addr() requires a 32-Byte aligned address
-    adjust the address and the D-Cache size to clean accordingly.
-    */
-    alignedAddr = (uint32_t)buff &  ~0x1F;
-    SCB_CleanDCache_by_Addr((uint32_t*)alignedAddr, count*BLOCKSIZE + ((uint32_t)buff - alignedAddr));
+    SD_CacheClean(buff, count * BLOCKSIZE);
 #endif
 
-
+    WriteStatus = 0;
+    SD_PollIrqBegin();
     if (BSP_SD_WriteBlocks_DMA((uint32_t *) buff,
                                (uint32_t) (sector),
                                count) == MSD_OK) {
-        /* Wait that writing process is completed or a timeout occurs */
-
-        timeout = HAL_GetTick();
-        while ((WriteStatus == 0) && ((HAL_GetTick() - timeout) < SD_TIMEOUT)) {
-            SD_ServiceDmaIrqs();
-        }
-        /* incase of a timeout return error */
-        if (WriteStatus == 0) {
+        if (SD_WaitFlag(&WriteStatus) < 0) {
             res = RES_ERROR;
         } else {
             WriteStatus = 0;
@@ -374,40 +394,32 @@ DRESULT SD_write(BYTE lun, const BYTE *buff, DWORD sector, UINT count) {
             }
         }
     }
+    SD_PollIrqEnd();
 #if defined(ENABLE_SCRATCH_BUFFER)
     }
       else
       {
-        /* Slow path, fetch each sector a part and memcpy to destination buffer */
-#if (ENABLE_SD_DMA_CACHE_MAINTENANCE == 1)
-        /*
-        * invalidate the scratch buffer before the next write to get the actual data instead of the cached one
-        */
-        SCB_InvalidateDCache_by_Addr((uint32_t*)scratch, BLOCKSIZE);
-#endif
-
         for (i = 0; i < count; i++)
         {
-          WriteStatus = 0;
-
           memcpy((void *)scratch, (void *)buff, BLOCKSIZE);
           buff += BLOCKSIZE;
+#if (ENABLE_SD_DMA_CACHE_MAINTENANCE == 1)
+          /* memcpy осел в кэше: IDMA читает SRAM, строку нужно вытолкнуть. */
+          SD_CacheClean(scratch, BLOCKSIZE);
+#endif
 
+          WriteStatus = 0;
+          SD_PollIrqBegin();
           ret = BSP_SD_WriteBlocks_DMA((uint32_t*)scratch, (uint32_t)sector++, 1);
           if (ret == MSD_OK) {
-            /* wait for a message from the queue or a timeout */
-            timeout = HAL_GetTick();
-            while((WriteStatus == 0) && ((HAL_GetTick() - timeout) < SD_TIMEOUT))
+            if (SD_WaitFlag(&WriteStatus) < 0)
             {
-              SD_ServiceDmaIrqs();
-            }
-            if (WriteStatus == 0)
-            {
+              SD_PollIrqEnd();
               break;
             }
-
           }
-          else
+          SD_PollIrqEnd();
+          if (ret != MSD_OK)
           {
             break;
           }

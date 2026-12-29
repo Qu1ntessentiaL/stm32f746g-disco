@@ -17,6 +17,7 @@ const char *FaultReason_Name(FaultReason_t reason) {
         case FAULT_REASON_ASSERT: return "assert";
         case FAULT_REASON_STACK_OVERFLOW: return "stack overflow";
         case FAULT_REASON_MALLOC_FAILED: return "malloc failed";
+        case FAULT_REASON_WATCHDOG: return "watchdog";
         default: return "unknown";
     }
 }

@@ -52,7 +52,7 @@ static WshShell_t Shell;
 static TaskHandle_t ShellProcess_Handle;
 static TimerHandle_t ShellExit_Timer;
 static StaticTask_t ShellProcess_Tcb;
-static StackType_t ShellProcess_Stack[SHELL_TASK_STACK];
+static StackType_t ShellProcess_Stack[SHELL_TASK_STACK] DTCM_BSS;
 static StaticTimer_t ShellExit_TimerBuffer;
 
 /** Машинный режим обходит редактор строки wsh-shell: символы складываются в

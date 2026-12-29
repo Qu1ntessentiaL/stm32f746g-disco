@@ -79,6 +79,23 @@ LoopCopyDataInit:
   adds r4, r0, r3
   cmp r4, r1
   bcc CopyDataInit
+
+/* Copy the FAST_CODE segment from flash to ITCM */
+  ldr r0, =_sfast_code
+  ldr r1, =_efast_code
+  ldr r2, =_sifast_code
+  movs r3, #0
+  b LoopCopyFastCode
+
+CopyFastCode:
+  ldr r4, [r2, r3]
+  str r4, [r0, r3]
+  adds r3, r3, #4
+
+LoopCopyFastCode:
+  adds r4, r0, r3
+  cmp r4, r1
+  bcc CopyFastCode
   
 /* Zero fill the bss segment. */
   ldr r2, =_sbss
@@ -93,6 +110,20 @@ FillZerobss:
 LoopFillZerobss:
   cmp r2, r4
   bcc FillZerobss
+
+/* Zero fill DTCM: стеки задач и куча LVGL. */
+  ldr r2, =_sdtcm_bss
+  ldr r4, =_edtcm_bss
+  movs r3, #0
+  b LoopFillZeroDtcm
+
+FillZeroDtcm:
+  str  r3, [r2]
+  adds r2, r2, #4
+
+LoopFillZeroDtcm:
+  cmp r2, r4
+  bcc FillZeroDtcm
   
 /* Call static constructors */
     bl __libc_init_array
