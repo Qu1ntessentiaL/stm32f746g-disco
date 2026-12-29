@@ -8,6 +8,8 @@ extern "C" {
     __attribute__((section(sec), aligned(align)))
 
 #define LCD_BUFFER     MEM_ATTR(".lvgl_buffer", 32)
+#define EXTFLASH_TEXT  MEM_ATTR(".extflash_text", 4)
+#define EXTFLASH_RODATA MEM_ATTR(".extflash_rodata", 4)
 #define DMA_BUFFER     MEM_ATTR(".dma_buffers", 32)
 #define FW_INFO        MEM_ATTR(".fw_info", 4)
 #define SHELL_CMD_ENTRY MEM_ATTR(".shell_commands", 4) __attribute__((used))

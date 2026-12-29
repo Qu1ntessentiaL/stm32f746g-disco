@@ -107,6 +107,7 @@ void FreeRTOS_AssertCalled(const char *pcFile, int line);
 /* Additional features from FreeRTOS V11. ************************************/
 /******************************************************************************/
 #define configUSE_TASK_NOTIFICATIONS           1 ///< Включить уведомления задач
+#define configTASK_NOTIFICATION_ARRAY_ENTRIES  2 ///< Индекс 1 занят ожиданием VSYNC в порте LVGL
 #define configUSE_MUTEXES                      1 ///< Включить мьютексы
 #define configUSE_RECURSIVE_MUTEXES            1 ///< Включить рекурсивные мьютексы
 #define configUSE_COUNTING_SEMAPHORES          1 ///< Включить счётчиковые семафоры

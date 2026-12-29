@@ -21,6 +21,8 @@ function(add_firmware_post_build_commands TARGET_NAME)
             $<TARGET_FILE_BASE_NAME:${TARGET_NAME}>.hex
 
         COMMAND ${OBJCOPY} -O binary
+            --remove-section=.extflash_text
+            --remove-section=.extflash_rodata
             $<TARGET_FILE:${TARGET_NAME}>
             $<TARGET_FILE_BASE_NAME:${TARGET_NAME}>.bin
 
@@ -119,7 +121,7 @@ function(add_flash_target TARGET_NAME)
             -c "program $<TARGET_FILE:${TARGET_NAME}> verify reset exit"
         DEPENDS ${TARGET_NAME}
         WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-        COMMENT "Flashing firmware to STM32F746"
+        COMMENT "Flashing firmware to STM32F746 (internal flash and QSPI)"
         VERBATIM
     )
 endfunction()

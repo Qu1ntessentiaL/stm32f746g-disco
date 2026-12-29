@@ -18,3 +18,8 @@
 FatFs и wsh-shell лежат в `third_party/config/`. Файл `cube/stm32f746g-disco.ioc`
 оставлен как справочник по разводке; сгенерированный код CubeMX в сборке
 не участвует.
+
+На плате W25Q128JV, окно 16 МБ с `0x90000000`. `QspiFlash_Init()` открывает
+окно до `lv_init()`: глифы `lv_font_*` и `ui_font_*` линкер кладёт в
+`.extflash_rodata`. OpenOCD пишет эту секцию драйвером `stmqspi` той же
+командой `program`, что и внутренний flash.

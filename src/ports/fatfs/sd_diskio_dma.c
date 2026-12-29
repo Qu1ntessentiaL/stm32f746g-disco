@@ -22,9 +22,13 @@
 #include <string.h>
 #include "ff_gen_drv.h"
 #include "sd_diskio_dma.h"
+#include "FreeRTOS.h"
+#include "task.h"
 
 #define SHELL_LOG_TAG "sd"
 #include "shell_log.h"
+
+extern SD_HandleTypeDef uSdHandle;
 
 /* Private typedef -----------------------------------------------------------*/
 /* Private define ------------------------------------------------------------*/
@@ -53,14 +57,14 @@
 * Notice: This is applicable only for cortex M7 based platform.
 */
 
-/* #define ENABLE_SD_DMA_CACHE_MAINTENANCE  1 */
+#define ENABLE_SD_DMA_CACHE_MAINTENANCE  1
 
 /*
 * Some DMA requires 4-Byte aligned address buffer to correctly read/wite data,
 * in FatFs some accesses aren't thus we need a 4-byte aligned scratch buffer to correctly
 * transfer data
 */
-/* #define ENABLE_SCRATCH_BUFFER */
+#define ENABLE_SCRATCH_BUFFER
 
 
 /* Private variables ---------------------------------------------------------*/
@@ -122,6 +126,23 @@ static int SD_CheckStatusWithTimeout(uint32_t timeout) {
     }
 
     return -1;
+}
+
+/* До vTaskStartScheduler() создание объектов FreeRTOS поднимает BASEPRI и не
+ * опускает его: счётчик вложенности порта ещё 0xaaaaaaaa. SDMMC и DMA при
+ * этом не доставляют прерывания, поэтому флаги разбираются здесь же. */
+static void SD_ServiceDmaIrqs(void) {
+    if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
+        return;
+    }
+
+    HAL_SD_IRQHandler(&uSdHandle);
+    if (uSdHandle.hdmarx != NULL) {
+        HAL_DMA_IRQHandler(uSdHandle.hdmarx);
+    }
+    if (uSdHandle.hdmatx != NULL) {
+        HAL_DMA_IRQHandler(uSdHandle.hdmatx);
+    }
 }
 
 static DSTATUS SD_CheckStatus(BYTE lun) {
@@ -205,7 +226,7 @@ DRESULT SD_read(BYTE lun, BYTE *buff, DWORD sector, UINT count) {
     }
 
 #if defined(ENABLE_SCRATCH_BUFFER)
-    if (!((uint32_t)buff & 0x3))
+    if (!((uint32_t)buff & 0x1F))
     {
 #endif
     if (BSP_SD_ReadBlocks_DMA((uint32_t *) buff,
@@ -215,6 +236,7 @@ DRESULT SD_read(BYTE lun, BYTE *buff, DWORD sector, UINT count) {
         /* Wait that the reading process is completed or a timeout occurs */
         timeout = HAL_GetTick();
         while ((ReadStatus == 0) && ((HAL_GetTick() - timeout) < SD_TIMEOUT)) {
+            SD_ServiceDmaIrqs();
         }
         /* incase of a timeout return error */
         if (ReadStatus == 0) {
@@ -254,6 +276,7 @@ DRESULT SD_read(BYTE lun, BYTE *buff, DWORD sector, UINT count) {
             timeout = HAL_GetTick();
             while((ReadStatus == 0) && ((HAL_GetTick() - timeout) < SD_TIMEOUT))
             {
+              SD_ServiceDmaIrqs();
             }
             if (ReadStatus == 0)
             {
@@ -313,7 +336,7 @@ DRESULT SD_write(BYTE lun, const BYTE *buff, DWORD sector, UINT count) {
     }
 
 #if defined(ENABLE_SCRATCH_BUFFER)
-    if (!((uint32_t)buff & 0x3))
+    if (!((uint32_t)buff & 0x1F))
     {
 #endif
 #if (ENABLE_SD_DMA_CACHE_MAINTENANCE == 1)
@@ -334,6 +357,7 @@ DRESULT SD_write(BYTE lun, const BYTE *buff, DWORD sector, UINT count) {
 
         timeout = HAL_GetTick();
         while ((WriteStatus == 0) && ((HAL_GetTick() - timeout) < SD_TIMEOUT)) {
+            SD_ServiceDmaIrqs();
         }
         /* incase of a timeout return error */
         if (WriteStatus == 0) {
@@ -375,6 +399,7 @@ DRESULT SD_write(BYTE lun, const BYTE *buff, DWORD sector, UINT count) {
             timeout = HAL_GetTick();
             while((WriteStatus == 0) && ((HAL_GetTick() - timeout) < SD_TIMEOUT))
             {
+              SD_ServiceDmaIrqs();
             }
             if (WriteStatus == 0)
             {
@@ -498,5 +523,17 @@ void    BSP_SD_ErrorCallback(void)
 {
 }
 */
+
+void SDMMC1_IRQHandler(void) {
+    HAL_SD_IRQHandler(&uSdHandle);
+}
+
+void DMA2_Stream3_IRQHandler(void) {
+    HAL_DMA_IRQHandler(uSdHandle.hdmarx);
+}
+
+void DMA2_Stream6_IRQHandler(void) {
+    HAL_DMA_IRQHandler(uSdHandle.hdmatx);
+}
 /************************ (C) COPYRIGHT STMicroelectronics *****END OF FILE****/
 

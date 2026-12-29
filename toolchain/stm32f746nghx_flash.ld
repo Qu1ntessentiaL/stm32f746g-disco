@@ -113,12 +113,16 @@ SECTIONS
     _etext = .;        /* define a global symbols at end of code */
   } >FLASH
 
-  /* Constant data goes into FLASH */
+  /* Constant data goes into FLASH. Глифы lv_font_*.c и ui_font_*.c
+     исключены: их .rodata.* забирает .extflash_rodata. Движок fmt_txt
+     шрифтом не является и остаётся здесь. */
   .rodata :
   {
     . = ALIGN(4);
-    *(.rodata)         /* .rodata sections (constants, strings, etc.) */
-    *(.rodata*)        /* .rodata* sections (constants, strings, etc.) */
+    *(EXCLUDE_FILE (*lv_font_* *ui_font_*) .rodata)
+    *(EXCLUDE_FILE (*lv_font_* *ui_font_*) .rodata*)
+    *lv_font_fmt_txt*(.rodata .rodata*)
+    *lv_font_manager*(.rodata .rodata*)
     . = ALIGN(4);
   } >FLASH
 
@@ -216,12 +220,24 @@ SECTIONS
     . = ALIGN(8);
   } >SRAM1
 
-  /* External QSPI Flash section for code */
+  /* External QSPI Flash: код и константы читаются из окна 0x90000000
+     после memory-mapped. Макросы - в mem_sections.h. */
   .extflash_text :
   {
     . = ALIGN(4);
     KEEP(*(.extflash_text))
     KEEP(*(.extflash_text*))
+    . = ALIGN(4);
+  } >QSPIFLASH
+
+  .extflash_rodata :
+  {
+    . = ALIGN(4);
+    KEEP(*(.extflash_rodata))
+    KEEP(*(.extflash_rodata*))
+    /* Глифы, кернинг и описатель. Читать можно только после QspiFlash_Init(). */
+    *lv_font_*(.rodata .rodata*)
+    *ui_font_*(.rodata .rodata*)
     . = ALIGN(4);
   } >QSPIFLASH
 

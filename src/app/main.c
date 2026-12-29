@@ -6,6 +6,7 @@
 #include "lvgl.h"
 #include "lvgl_port_tft.h"
 #include "lvgl_port_touchpad.h"
+#include "mpu.h"
 #include "periph_init.h"
 #include "reset_cause.h"
 #include "settings.h"
@@ -13,6 +14,7 @@
 #include "shell_log.h"
 #include "stm32f7xx_hal.h"
 #include "stm32746g_discovery.h"
+#include "qspi_flash.h"
 #include "tasks.h"
 #include "uart_dma_stdio.h"
 #include "ui.h"
@@ -30,7 +32,10 @@ uint32_t GetRuntimeCounterValue(void) {
 static void Platform_Init(void) {
     ResetCause_Latch();
     Interrupts_EnableFaultHandlers();
+    MPU_Config();
+    SCB_InvalidateICache();
     SCB_EnableICache();
+    SCB_InvalidateDCache();
     SCB_EnableDCache();
     HAL_Init();
     SystemClock_Config();
@@ -47,6 +52,13 @@ int main(void) {
     const SettingsStatus_t settingsStatus = Settings_Init();
     if (settingsStatus != SETTINGS_OK && settingsStatus != SETTINGS_ERR_EMPTY) {
         SHELL_LOG_WARN("Settings: %s\r\n", Settings_StatusName(settingsStatus));
+    }
+
+    const QspiFlashStatus_t qspiStatus = QspiFlash_Init();
+    if (qspiStatus != QSPI_FLASH_OK) {
+        SHELL_LOG_ERROR("QSPI flash: %s at %s, hal=%lu\r\n",
+                        QspiFlash_StatusName(qspiStatus), QspiFlash_LastStepName(),
+                        (unsigned long)QspiFlash_LastHalError());
     }
 
     lv_init();

@@ -10,6 +10,7 @@ add_library(platform OBJECT
         ${CMAKE_CURRENT_LIST_DIR}/fw_info.c
         ${CMAKE_CURRENT_LIST_DIR}/hal_msp.c
         ${CMAKE_CURRENT_LIST_DIR}/hal_timebase_tim.c
+        ${CMAKE_CURRENT_LIST_DIR}/mpu.c
         ${CMAKE_CURRENT_LIST_DIR}/periph_init.c
         ${CMAKE_CURRENT_LIST_DIR}/reset_cause.c
         ${CMAKE_CURRENT_LIST_DIR}/syscalls.c
